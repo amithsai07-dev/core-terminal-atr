@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATR Bracket - Core Terminal</title>
+<script>try{var t=JSON.parse(localStorage.getItem('theme'));document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
+<link rel="stylesheet" href="style.css">
+<style>
+body{overflow:auto;display:block}
+.wrap{max-width:1280px;margin:0 auto;padding:10px 14px 40px}
+header.h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0;border-bottom:2px solid var(--amber);margin-bottom:12px}
+header.h b{color:var(--amber-ink);letter-spacing:.1em} header.h a{color:var(--text)}
+.dim{color:var(--dim)} .B{color:var(--buy)} .S{color:var(--sell)} .amb{color:var(--amber-ink)}
+.banner{border:1px solid var(--amber);padding:8px 10px;margin-bottom:12px;color:var(--amber-ink)}
+.cols{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:14px}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.box{border:1px solid var(--line);background:var(--panel);margin-bottom:12px}
+.box h3{margin:0;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--amber-ink);font-size:12px;display:flex;gap:8px;align-items:center}
+.box h3 .grow{flex:1}
+.bd{padding:8px 10px}
+.f{display:grid;grid-template-columns:1fr 150px;gap:6px 8px;align-items:center}
+.f label{color:var(--dim)} .f input,.f select{width:100%;background:var(--bg);border:1px solid var(--line2);color:var(--text);padding:4px 6px;font:12px var(--mono)}
+.f input[type=checkbox]{width:auto;justify-self:start}
+.stat{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:12px}
+.stat div{display:flex;flex-direction:column} .stat i{font-style:normal;color:var(--dim);font-size:10px;letter-spacing:.06em;text-transform:uppercase} .stat b{font-size:16px}
+table{width:100%;border-collapse:collapse} th{text-align:left;color:var(--dim);font-weight:400;padding:3px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:3px 8px;border-bottom:1px solid var(--line);white-space:nowrap} td.det{white-space:normal}
+.scroll{overflow:auto;max-height:340px}
+.empty{color:var(--dim);padding:10px}
+.tag{padding:0 5px;border:1px solid var(--line2)}
+.t-ORDER_PLACED{color:var(--amber-ink);border-color:var(--amber)} .t-ORDER_FILLED{background:var(--buy);color:var(--on-buy);border-color:var(--buy);font-weight:700}
+.t-ORDER_CANCELED,.t-CANCEL_FAILED,.t-ORDER_FAILED,.t-EXIT_FAILED{background:var(--sell-dim);color:var(--sell);border-color:var(--sell)}
+.t-TRADE_CLOSED{background:var(--amber);color:var(--on-amber);border-color:var(--amber);font-weight:700}
+.t-ORDER_KEPT{background:var(--buy-dim);color:var(--buy);border-color:var(--buy)} .t-CANDLE_CLOSE{color:var(--focus);border-color:var(--focus)}
+button.go{background:var(--buy);color:var(--on-buy);border-color:var(--buy);font-weight:700} button.stop{background:var(--sell);color:var(--on-sell);border-color:var(--sell);font-weight:700}
+button:disabled{opacity:.4;cursor:not-allowed}
+</style></head>
+<body><div class="wrap">
+<header class="h"><b>ATR BRACKET</b><a href="/">&larr; Terminal</a>
+  <div id="engSw" class="seg" role="group" aria-label="Execution engine"><button data-e="signal">Signal engine</button><button data-e="bracket">ATR bracket</button></div>
+  <span class="grow"></span><span id="st" class="dim"></span>
+  <button id="bStart" class="go">Start all</button><button id="bStop" class="stop">Stop all</button>
+</header>
+<div id="banner" class="banner" hidden></div>
+<div class="stat" id="stat"></div>
+<div class="box"><h3><span>Instruments (each runs its own engine, all at the same time)</span><span class="grow"></span><label class="dim">Show <select id="flt"></select></label></h3>
+  <div class="scroll" style="max-height:none" id="insts"></div>
+  <div class="bd" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line)"><span class="dim">Add</span>
+    <input id="aSym" placeholder="BTCUSDT" style="width:120px;text-transform:uppercase"><input id="aIv" value="5m" style="width:60px"><input id="aUsd" type="number" value="200" style="width:90px" title="USDT per order"><button id="aBtn">Add instrument</button>
+    <span class="dim">one per symbol, symbol must exist on the testnet</span></div></div>
+<div class="cols">
+  <div>
+    <div class="box"><h3>Settings (shared by all instruments)</h3><div class="bd f" id="cfg"></div></div>
+    <div class="box"><h3>How it works</h3><div class="bd dim">Before each candle closes the engine reads its high / low, range = high - low, and places a BUY stop at high + range and a SELL stop at low - range (testnet). At the close: BUY signal keeps the BUY order, SELL signal keeps the SELL order, no signal cancels both. An executed order is closed at the close of the first reversal candle. Every closed trade is logged with the most it could have made.</div></div>
+  </div>
+  <div>
+    <div class="box"><h3>Orders</h3><div class="scroll" id="orders"></div></div>
+    <div class="box"><h3>Open positions (live max profit so far)</h3><div class="scroll" id="pos"></div></div>
+    <div class="box"><h3><span>Trade log: made vs max possible</span><span class="grow"></span><span class="dim" id="tot"></span></h3><div class="scroll" id="trades"></div></div>
+    <div class="box"><h3>Event log</h3><div class="scroll" id="log"></div></div>
+  </div>
+</div></div>
+<script src="engine.js"></script>
+<script>
+const $=id=>document.getElementById(id),f=(v,d=2)=>v==null?'-':Number(v).toFixed(d),sg=v=>(v>0?'+':'')+f(v),cl=v=>v>0?'B':v<0?'S':'';
+const T=ts=>ts?new Date(ts*1000).toLocaleTimeString([], {hour12:false}):'-';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const post=o=>fetch('/api/bracket',{method:'POST',body:JSON.stringify(o)}).then(async r=>{if(!r.ok)alert((await r.json()).error||'failed');load()});
+const SET=[['leadSec','Place orders before close (sec)','n'],
+ ['mode','Orders','s',[['breakout','Breakout (buy above)'],['fade','Fade (sell above)']]],
+ ['atrMode','ATR','s',[['range','High - low'],['wilder','Wilder ATR']]],['atrPeriod','Wilder period','n'],
+ ['indicator','Signal','s',[['wick','Wick Reversal'],['instant','Instant 3rd'],['breakout','Wick Breakout'],['trend','Trend Capture'],['reversal','Reversal Capt.']]],
+ ['wickRatio','Wick x body','n'],['wickTrend','Min trend','n'],['wickConfirm','Confirm candles','n'],
+ ['candleType','Candles for signal','s',[['ha','Heikin Ashi'],['real','Normal']]],['keepCandles','Keep orders (candles)','n'],
+ ['exitOn','Exit on reversal candle','s',[['opposite_signal','Opposite signal'],['opposite_color','Opposite colour'],['none','Never']]],
+ ['flattenRejected','Close fills that are not kept','c']];
+SET.forEach(([k,l,t,o])=>{const lab=document.createElement('label');lab.textContent=l;lab.htmlFor='c_'+k;let el;
+ if(t==='s'){el=document.createElement('select');o.forEach(([v,n])=>el.add(new Option(n,v)))}else{el=document.createElement('input');el.type=t==='n'?'number':t==='c'?'checkbox':'text';if(t==='n')el.step='any'}
+ el.id='c_'+k;el.onchange=()=>post({action:'config',cfg:{[k]:t==='c'?el.checked:el.value}});$('cfg').append(lab,el)});
+$('bStart').onclick=()=>post({action:'start',all:true});$('bStop').onclick=()=>post({action:'stop',all:true});
+function table(rows,heads,empty){return rows.length?'<table><tr>'+heads.map(h=>`<th>${h}</th>`).join('')+'</tr>'+rows.join('')+'</table>':`<div class="empty">${empty}</div>`}
+$('aBtn').onclick=()=>post({action:'add',symbol:$('aSym').value,interval:$('aIv').value,sizeUsdt:$('aUsd').value}).then(()=>{$('aSym').value=''});
+$('flt').onchange=()=>load();
+let LAST=0;
+async function load(){
+ let d;try{d=await(await fetch('/api/bracket')).json()}catch(e){$('st').textContent='server offline';return}
+ const c=d.cfg,tot=d.totals,br=d.engine==='bracket',F=$('flt').value||'all',ok=s=>F==='all'||s===F;
+ const syms=d.instruments.map(i=>i.sym),fl=$('flt');
+ if(fl.dataset.s!==syms.join()){fl.dataset.s=syms.join();const v=fl.value;fl.innerHTML='<option value="all">All instruments</option>'+syms.map(s=>`<option>${s}</option>`).join('');fl.value=syms.includes(v)?v:'all'}
+ $('banner').hidden=br;$('banner').textContent=br?'':'The previous SIGNAL engine is the active execution engine. Switch to ATR bracket (top) to use this page. Nothing here sends orders until you press Start.';
+ const run=d.instruments.filter(i=>i.accepting).length;
+ $('st').innerHTML=run?`<b class="B">${run} RUNNING</b>`:'<b class="S">STOPPED</b>';
+ $('bStart').disabled=!br||run===d.instruments.length;$('bStop').disabled=!d.any_running;
+ $('stat').innerHTML=[['Instruments',`${run} / ${d.instruments.length} running`],['Trades',tot.n],['Made (USDT)',`<span class="${cl(tot.pnl_usdt)}">${sg(tot.pnl_usdt)}</span>`],['Max possible (USDT)',`<span class="B">${sg(tot.max_usdt)}</span>`],['Left on table (USDT)',f(tot.left_usdt)],['Winners',tot.n?tot.wins+' / '+tot.n:'-']].map(([k,v])=>`<div><i>${k}</i><b>${v}</b></div>`).join('');
+ SET.forEach(([k,,t])=>{const el=$('c_'+k);if(document.activeElement===el)return;if(t==='c')el.checked=!!c[k];else el.value=c[k]});
+ if(!document.activeElement||document.activeElement.className!=='sz')
+ $('insts').innerHTML=table(d.instruments.map(i=>`<tr><td><b>${i.sym}</b></td><td>${i.iv}</td><td><input class="sz" data-k="${i.key}" type="number" step="any" value="${i.usdt}" style="width:90px" title="USDT per order, press Enter"></td><td>${f(i.price)}</td><td>${i.to_close==null?'-':f(i.to_close,0)+'s'}</td><td>${!i.running?'<span class="dim">stopped</span>':!i.accepting?'<span class="amb">winding down</span>':i.placed?'<span class="amb">orders live</span>':'<span class="B">waiting</span>'}${i.err?` <span class="S">${esc(i.err)}</span>`:''}</td><td>${i.orders}</td><td>${i.positions}</td><td class="${cl(i.totals.pnl_usdt)}">${sg(i.totals.pnl_usdt)}</td><td class="B">${sg(i.totals.max_usdt)}</td><td>${i.accepting?`<button data-stop="${i.key}" class="stop">Stop</button>`:`<button data-start="${i.key}" class="go" ${br?'':'disabled'}>Start</button>`} <button data-rm="${i.key}" ${i.running?'disabled':''}>Remove</button></td></tr>`),['Symbol','Interval','Size USDT','Price','Closes in','State','Orders','Open pos.','Made','Max possible','',],'No instruments. Add one below.');
+ $('orders').innerHTML=table(d.orders.filter(o=>ok(o.sym)).map(o=>`<tr><td><b>${o.sym}</b></td><td>${o.id}</td><td class="${o.side[0]}">${o.side}</td><td>${o.kind}</td><td>${f(o.price)}</td><td>${o.qty}</td><td>${o.kept?'<span class="B">kept</span>':'<span class="amb">waiting for close</span>'}</td></tr>`),['Symbol','#','Side','Type','Price','Qty','Status'],'No pending orders.');
+ $('pos').innerHTML=table(d.positions.filter(p=>ok(p.sym)).map(p=>`<tr><td><b>${p.sym}</b></td><td>${p.id}</td><td class="${p.side[0]}">${p.side}</td><td>${f(p.entry)}</td><td>${p.qty}</td><td class="${cl(p.now_pts)}">${sg(p.now_pts)}</td><td class="B">${sg(p.max_pts)} pts / ${sg(p.max_usdt)} USDT</td><td class="S">-${f(p.adverse_pts)}</td><td class="dim">${T(p.entry_ts)}</td></tr>`),['Symbol','#','Side','Entry','Qty','Now (pts)','Max profit so far','Max against','Opened'],'No open positions.');
+ $('trades').innerHTML=table(d.trades.filter(t=>ok(t.sym)).slice().reverse().map(t=>`<tr><td><b>${t.sym}</b></td><td>${t.id}</td><td class="${t.side[0]}">${t.side}</td><td>${f(t.entry)}</td><td>${f(t.exit)}</td><td class="${cl(t.pnl_usdt)}">${sg(t.pnl_usdt)}</td><td class="B">${sg(t.max_usdt)}</td><td>${f(t.max_price)} <span class="dim">${T(t.max_ts)}</span></td><td>${f(t.left_usdt)}</td><td>${t.captured_pct==null?'-':t.captured_pct+'%'}</td><td class="S">-${f(t.max_adverse_usdt)}</td><td>${t.candles_held}</td><td class="det">${esc(t.exit_reason)}</td><td class="dim">${T(t.exit_ts)}</td></tr>`),
+  ['Symbol','#','Side','Entry','Exit','Made USDT','Max possible USDT','Best price','Left USDT','Captured','Max against USDT','Candles','Exit reason','Closed'],'No closed trades yet.');
+ $('tot').textContent=tot.n?`${tot.wins}/${tot.n} winners`:'';
+ $('log').innerHTML=table(d.logs.filter(e=>!e.sym||ok(e.sym)).slice().reverse().slice(0,200).map(e=>`<tr><td>${T(e.ts)}</td><td><b>${e.sym||''}</b></td><td class="dim">#${e.candle}</td><td><span class="tag t-${e.ev}">${e.ev.replace('_',' ').toLowerCase()}</span></td><td class="det">${esc(Bracket(e))}</td></tr>`),['Time','Symbol','Candle','Event','Detail'],'Nothing logged yet.');
+}
+$('insts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.start)post({action:'start',key:b.dataset.start});else if(b.dataset.stop)post({action:'stop',key:b.dataset.stop});else if(b.dataset.rm&&confirm('Remove '+b.dataset.rm.split('|')[0]+'?'))post({action:'remove',key:b.dataset.rm})});
+$('insts').addEventListener('change',e=>{if(e.target.className==='sz')post({action:'size',key:e.target.dataset.k,sizeUsdt:e.target.value})});
+function Bracket(e){switch(e.ev){
+ case 'RANGE':return `high ${f(e.high)} low ${f(e.low)} range ${f(e.range)} | upper ${f(e.upper)} lower ${f(e.lower)}`;
+ case 'ORDER_PLACED':return `#${e.id} ${e.side} ${e.kind} @ ${f(e.price)} qty ${e.qty}`;
+ case 'ORDER_FILLED':return `#${e.id} ${e.side} EXECUTED @ ${f(e.price)} qty ${e.qty}`;
+ case 'ORDER_CANCELED':return `#${e.id} cancelled: ${e.reason}`;
+ case 'ORDER_KEPT':return `#${e.id} ${e.side} kept: ${e.reason}`;
+ case 'CANDLE_CLOSE':return `O ${f(e.o)} H ${f(e.h)} L ${f(e.l)} C ${f(e.c)} | signal ${e.signal} (${e.source})`;
+ case 'TRADE_CLOSED':return `#${e.id} ${e.side} closed @ ${f(e.exit)}: made ${sg(e.pnl_usdt)} USDT, max possible ${sg(e.max_usdt)} USDT at ${f(e.max_price)}, left ${f(e.left_usdt)} (${e.exit_reason})`;
+ default:return e.msg||e.reason||''}}
+load();setInterval(load,1000);
+</script></body></html>

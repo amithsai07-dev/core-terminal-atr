@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>History - Core Terminal</title>
+<script>if(/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed");try{var t=JSON.parse(localStorage.getItem('theme'));document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
+<link rel="stylesheet" href="style.css">
+<style>
+body{overflow:auto;display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:10px 14px 40px}
+header.h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:2px solid var(--amber);margin-bottom:12px}
+header.h b{color:var(--amber-ink);letter-spacing:.08em}header.h a{color:var(--text)}
+.grow{flex:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:14px}
+.card{border:1px solid var(--line2);background:var(--panel2);padding:8px 10px}.card small{display:block;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;font-size:10px}
+.card span{font-size:18px;font-weight:700}
+.pos{color:var(--buy)}.neg{color:var(--sell)}.dim{color:var(--dim)}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:16px 0 6px;color:var(--amber-ink)}
+.tw{overflow-x:auto;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line)}
+th{background:var(--panel2);color:var(--dim);font-weight:600;position:sticky;top:0}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+tr.win td:first-child{box-shadow:inset 3px 0 var(--buy)}tr.loss td:first-child{box-shadow:inset 3px 0 var(--sell)}
+.tag{display:inline-block;padding:0 5px;border:1px solid var(--line2);font-size:10px;margin-right:3px}
+.tag.TP{color:var(--buy);border-color:var(--buy)}.tag.SL{color:var(--sell);border-color:var(--sell)}
+.note{color:var(--dim);margin:6px 0}.err{color:var(--sell);margin:6px 0}
+select,button{font:inherit}
+.embed header.h .back,.embed header.h>b{display:none}.embed .wrap{max-width:none;padding-top:0}.embed header.h{border-bottom:1px solid var(--line);padding:6px 0;margin-bottom:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="h"><b>TRADE HISTORY</b><span class="dim">Binance testnet</span><div class="grow"></div>
+    <label class="dim">Symbol <select id="fSym"><option value="">All</option></select></label>
+    <label class="dim">Period <select id="fDays"><option value="1">24 h</option><option value="3">3 days</option><option value="7" selected>7 days</option></select></label>
+    <button id="reload" class="fk">Refresh</button><a class="back" href="/">Back to terminal</a></header>
+  <div id="err" class="err"></div>
+  <div id="cards" class="cards"></div>
+  <h2>Open positions</h2><div id="open"></div>
+  <h2>Closed trades</h2><div class="note" id="tnote"></div><div class="tw"><table id="trips"></table></div>
+  <h2>All fills</h2><div class="tw"><table id="fills"></table></div>
+  <p class="note">Net = realized PnL minus commission (USDT). Tags: TP, SL, SIGNAL. Binance keeps 7 days per request.</p>
+</div>
+<script>
+const $ = (i) => document.getElementById(i);
+const n = (v, d = 2) => v == null ? '–' : (+v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const sg = (v, d = 2) => (v > 0 ? '+' : '') + n(v, d);
+const cl = (v) => v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim';
+const pd = (v) => v == null ? '–' : (+v).toFixed(Math.abs(v) >= 1000 ? 2 : Math.abs(v) >= 1 ? 4 : 6);
+const tm = (t) => t ? new Date(t).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'open';
+const dur = (a, b) => { if (!b) return '–'; const s = Math.round((b - a) / 1000); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm ' + s % 60 + 's' : Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; };
+const tag = (r) => (r || []).map((x) => `<span class="tag ${x}">${x}</span>`).join('');
+let D = null;
+async function load() {
+  try {
+    D = await (await fetch('/api/history?days=' + $('fDays').value)).json();
+    $('err').textContent = D.error ? 'Could not load: ' + D.error : (D.errors || []).length ? 'Some symbols failed: ' + D.errors.join(' | ') : '';
+    if (D.error) return;
+    const cur = $('fSym').value, syms = [...new Set([...D.fills.map((f) => f.symbol), ...D.positions.map((p) => p.symbol)])].sort();
+    $('fSym').innerHTML = '<option value="">All</option>' + syms.map((s) => `<option ${s === cur ? 'selected' : ''}>${s}</option>`).join('');
+    draw();
+  } catch { $('err').textContent = 'Backend not reachable. Start server.py'; }
+}
+function draw() {
+  const f = $('fSym').value, ok = (x) => !f || x.symbol === f;
+  const T = D.trips.filter(ok), W = T.filter((t) => t.net > 0), L = T.filter((t) => t.net <= 0);
+  const net = T.reduce((a, t) => a + t.net, 0), gp = W.reduce((a, t) => a + t.net, 0), gl = L.reduce((a, t) => a + t.net, 0), fees = T.reduce((a, t) => a + t.fees, 0);
+  const best = T.length ? Math.max(...T.map((t) => t.net)) : null, worst = T.length ? Math.min(...T.map((t) => t.net)) : null;
+  const up = D.positions.filter(ok).reduce((a, p) => a + p.upnl, 0);
+  const c = (k, v, cls = '') => `<div class="card"><small>${k}</small><span class="${cls}">${v}</span></div>`;
+  $('cards').innerHTML = c('Net PnL (closed)', sg(net) + ' USDT', cl(net)) + c('Trades', T.length) + c('Win rate', T.length ? n(100 * W.length / T.length, 0) + '% (' + W.length + 'W / ' + L.length + 'L)' : '–') +
+    c('Profit factor', gl < 0 ? n(gp / -gl) : T.length ? '∞' : '–') + c('Avg win / loss', W.length || L.length ? `<span class="pos">${W.length ? sg(gp / W.length) : '–'}</span> / <span class="neg">${L.length ? sg(gl / L.length) : '–'}</span>` : '–') +
+    c('Best / worst', T.length ? `<span class="pos">${sg(best)}</span> / <span class="neg">${sg(worst)}</span>` : '–') + c('Fees paid', n(fees) + ' USDT') + c('Open uPnL', sg(up) + ' USDT', cl(up));
+  $('open').innerHTML = D.positions.filter(ok).length ? '<div class="tw"><table><tr><th>Symbol</th><th>Side</th><th>Size</th><th>Entry</th><th>Mark</th><th>Unrealized PnL</th></tr>' +
+    D.positions.filter(ok).map((p) => `<tr><td>${p.symbol}</td><td>${p.amt > 0 ? 'LONG' : 'SHORT'}</td><td>${Math.abs(p.amt)}</td><td>${pd(p.entry)}</td><td>${pd(p.mark)}</td><td class="${cl(p.upnl)}">${sg(p.upnl)}</td></tr>`).join('') + '</table></div>' : '<div class="note">No open positions.</div>';
+  $('tnote').textContent = T.length ? '' : 'No closed trades in this period yet.';
+  $('trips').innerHTML = '<tr><th>Closed</th><th class="l">Symbol</th><th>Side</th><th>Size</th><th>Entry</th><th>Exit</th><th>Duration</th><th class="l">Exit by</th><th>PnL</th><th>Fees</th><th>Net</th><th>Result</th></tr>' +
+    T.map((t) => `<tr class="${t.net > 0 ? 'win' : 'loss'}"><td>${tm(t.close_time)}</td><td class="l">${t.symbol}</td><td>${t.side}</td><td>${t.qty}</td><td>${pd(t.entry)}</td><td>${pd(t.exit)}${t.exits > 1 ? ' <span class="dim">(' + t.exits + ' exits)</span>' : ''}</td><td>${dur(t.open_time, t.close_time)}</td><td class="l">${tag(t.reasons)}</td><td class="${cl(t.pnl)}">${sg(t.pnl)}</td><td class="dim">${n(t.fees)}</td><td class="${cl(t.net)}"><b>${sg(t.net)}</b></td><td class="${cl(t.net)}">${t.net > 0 ? 'PROFIT' : 'LOSS'}</td></tr>`).join('');
+  $('fills').innerHTML = '<tr><th>Time</th><th class="l">Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th class="l">Order from</th><th>Realized PnL</th><th>Fee</th></tr>' +
+    D.fills.filter(ok).map((x) => `<tr><td>${tm(x.time)}</td><td class="l">${x.symbol}</td><td class="${x.side === 'BUY' ? 'pos' : 'neg'}">${x.side}</td><td>${x.qty}</td><td>${pd(x.price)}</td><td class="l">${tag([x.reason])}</td><td class="${cl(x.pnl)}">${x.pnl ? sg(x.pnl) : '–'}</td><td class="dim">${n(x.fee, 4)}</td></tr>`).join('');
+}
+$('fSym').onchange = () => D && draw(); $('fDays').onchange = load; $('reload').onclick = load;
+load(); setInterval(load, 10000);
+</script>
+</body>
+</html>

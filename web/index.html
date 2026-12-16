@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Terminal</title>
+<script>try{var t=JSON.parse(localStorage.getItem('theme'));document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="r1">
+    <div class="brand"><b>CORE</b><span>TERMINAL</span></div>
+    <div class="cmd"><span class="prompt" aria-hidden="true">&#9654;</span><input id="symbol" value="BTCUSDT" spellcheck="false" autocomplete="off" aria-label="Symbol (command line)"><button id="go" class="go" title="Load symbol in the active window">GO</button></div>
+    <select id="market" aria-label="Market"><option value="futures">USDT-M Futures</option></select>
+    <div id="intervals" class="seg" role="group" aria-label="Interval"></div>
+    <div id="ctype" class="seg" role="group" aria-label="Chart type"><button data-t="ha">Heikin Ashi</button><button data-t="real">Candles</button></div>
+    <div class="grow"></div>
+    <button id="hootToggle" class="hoot" aria-pressed="false"><i></i><span>HOOTER OFF</span></button>
+    <button id="hootStop" class="hoot stop" disabled title="Silence the alarm that is sounding now. The hooter stays on for the next signal."><span>SILENCE</span></button>
+    <a class="lnk" href="/manual.html" target="_blank" rel="noopener" title="Open manual trading in a new page">Manual</a>
+    <div id="engSw" class="seg" role="group" aria-label="Execution engine" title="Execution engine: the previous signal engine (indicator signal to market / smart-limit order) or the new ATR bracket engine (orders on both sides before the candle closes)"><button data-e="signal">Signal engine</button><button data-e="bracket">ATR bracket</button></div>
+    <a class="lnk" href="/bracket.html" target="_blank" rel="noopener" title="Open the ATR bracket engine page in a new tab">Bracket</a>
+    <button id="tArm" class="arm" title="Arm / disarm auto-trading" aria-pressed="false"><i></i><span>DISARMED</span></button>
+    <div class="status"><span id="dot" class="dot"></span><span id="statusText">connecting</span></div>
+    <label class="tsw" title="Dark / light mode"><input type="checkbox" id="themeToggle" role="switch" aria-label="Light mode"><span class="track"><i aria-hidden="true">&#9790;</i><i aria-hidden="true">&#9728;</i><span class="knob"></span></span></label>
+  </div>
+  <div class="r2">
+    <span class="lbl">Windows</span>
+    <div id="layouts" class="seg" role="group" aria-label="Window layout"></div>
+    <button id="syncBtn" class="fk on" title="Sync the crosshair across all windows" aria-pressed="true">Sync</button>
+    <button id="maxBtn" class="fk" title="Maximize / restore the active window (Alt+M)">Maximize</button>
+    <span class="sep"></span>
+    <button id="replayBtn" class="fk" title="Replay the active chart bar by bar">Replay</button>
+    <button id="inspBtn" class="fk" aria-pressed="false" title="Inspect: turn on, then click any candle to see every trade inside it (exact low/high times, price path, order book)">Inspect</button>
+    <button id="live" class="fk" title="Jump to the latest candle">Live</button>
+    <select id="scaleMode" aria-label="Price scale"><option value="0">Normal</option><option value="1">Log</option><option value="2">Percent</option></select>
+    <button id="shot" class="fk" title="Download the active chart as PNG">Screenshot</button>
+    <button id="full" class="fk" title="Fullscreen">Fullscreen</button>
+    <div class="grow"></div>
+    <span class="hint">Alt+1-6 focus window &middot; Alt+M maximize &middot; Alt+R reset view</span>
+  </div>
+</header>
+
+<main>
+  <div class="tools" id="tools"></div>
+
+  <div class="center">
+    <section class="grid" id="grid" aria-label="Chart windows"></section>
+
+    <section class="dock" id="dock" aria-label="Activity dock">
+      <div class="dgrip" id="dockGrip" title="Drag to resize"></div>
+      <nav class="tabs dtabs" id="dockTabs" role="tablist" aria-label="Dock">
+        <button role="tab" data-t="positions">Positions<em id="bPos" class="badge" hidden></em></button>
+        <button role="tab" data-t="orders">Orders<em id="bOrd" class="badge" hidden></em></button>
+        <button role="tab" data-t="activity">Activity</button>
+        <button role="tab" data-t="history">History</button>
+        <span class="grow"></span>
+        <span id="tBal" class="dbal"></span>
+        <a class="dlink" href="/trades.html" target="_blank" rel="noopener" title="Open history in its own page">Open &#8599;</a>
+        <button id="dockMin" class="dmin" title="Collapse / expand the dock" aria-label="Collapse dock">&#9662;</button>
+      </nav>
+      <div class="dbody">
+        <div class="dpage" data-p="positions"><div id="tAcct" class="tw2"></div></div>
+        <div class="dpage" data-p="orders"><div id="tOrds" class="tw2"></div></div>
+        <div class="dpage" data-p="activity"><div id="tLog" class="alog"></div></div>
+        <div class="dpage" data-p="history"><iframe id="histFrame" title="Trade history" loading="lazy"></iframe></div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="rail" aria-label="Control panels">
+    <nav class="tabs rtabs" id="railTabs" role="tablist" aria-label="Panels">
+      <button role="tab" data-t="signals">Signals</button>
+      <button role="tab" data-t="indicators">Indicators</button>
+      <button role="tab" data-t="execution">Execution</button>
+      <button role="tab" data-t="exits">Exits</button>
+    </nav>
+
+    <div class="rpage" data-p="signals">
+      <div class="sigboard" id="sigBoard" data-n="1" aria-label="Signals of every chart window"></div>
+      <div class="price"><span id="last">–</span><small id="symLabel"></small></div>
+      <section class="sec"><h3>Alerts</h3>
+        <div class="secb">
+          <label class="tcfg">Hooter length (% of timeframe) <input id="hootPct" type="number" min="1" max="100" step="1"></label>
+          <div id="hootInfo" class="plan" role="status"></div>
+          <div class="btns"><button id="hootTest">Test sound</button></div>
+          <label><input type="checkbox" id="optSound" checked> Single beep on a new signal (when the hooter is off)</label>
+          <label><input type="checkbox" id="optLines" checked> Show setup lines</label>
+        </div>
+      </section>
+      <section class="sec"><h3>Signal log</h3>
+        <div class="secb nopad"><ul id="log" class="log"></ul></div>
+      </section>
+    </div>
+
+    <div class="rpage" data-p="indicators" hidden>
+      <section class="sec"><h3>Signal indicators</h3><div class="secb"><div id="indList" class="ind"></div></div></section>
+      <section class="sec"><h3>Chart indicators</h3><div class="secb"><div id="indRows" class="ind"></div></div></section>
+      <section class="sec"><h3>Levels</h3><div class="secb"><div id="lvlRows" class="ind"></div></div></section>
+    </div>
+
+    <div class="rpage" data-p="execution" hidden>
+      <section class="sec"><h3>API credentials</h3>
+        <div class="secb">
+          <div id="kState" class="kv"></div>
+          <label class="tcfg">API key <input id="kKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste testnet API key"></label>
+          <label class="tcfg">Secret <input id="kSec" type="password" autocomplete="off" spellcheck="false" placeholder="Paste testnet API secret"></label>
+          <label class="tcfg row"><input type="checkbox" id="kShow"> Show</label>
+          <div class="btns"><button id="kSave" class="primary">Verify &amp; save</button><button id="kClear">Remove</button></div>
+          <div id="kMsg" class="plan" role="status"></div>
+        </div>
+      </section>
+      <section class="sec"><h3>Auto-trading</h3>
+        <div class="secb">
+          <div id="tState" class="kv"></div>
+          <label class="tcfg">Order size (USDT) <input id="tSize" type="number" min="1" step="10"></label>
+          <label class="tcfg">Order type <select id="xMode"><option value="market">Market</option><option value="limit">Smart limit</option></select></label>
+        </div>
+      </section>
+      <section class="sec" id="xBox"><h3>Smart limit</h3>
+        <div class="secb">
+          <div class="tgrid">
+            <label class="tcfg">Fill target % <input id="xTarget" type="number" min="50" max="99" step="1"></label>
+            <label class="tcfg">Price levels <input id="xLev" type="number" min="1" max="8" step="1"></label>
+            <label class="tcfg">Wait / round (s) <input id="xHor" type="number" min="1" max="60" step="1"></label>
+            <label class="tcfg">Deadline (s) <input id="xDead" type="number" min="2" max="300" step="1"></label>
+          </div>
+          <label><input id="xSweep" type="checkbox"> Sweep remainder at deadline</label>
+          <div id="xStat" class="plan"></div>
+        </div>
+      </section>
+      <section class="sec"><h3>Trade windows</h3><div class="secb"><div id="tWins"></div></div></section>
+      <section class="sec"><h3>Connection</h3><div class="secb"><div id="tInfo" class="plan"></div></div></section>
+    </div>
+
+    <div class="rpage" data-p="exits" hidden>
+      <section class="sec"><h3>Exit engine</h3>
+        <div class="secb">
+          <div id="eState" class="kv"></div>
+          <label class="tcfg">Price source <select id="eFeed"><option value="chart">Chart price (mainnet)</option><option value="testnet">Testnet book</option></select></label>
+          <div id="eStat" class="plan"></div>
+        </div>
+      </section>
+      <section class="sec"><h3>Armed</h3><div class="secb nopad"><div id="eJobs" class="tw2"></div></div></section>
+    </div>
+  </aside>
+</main>
+
+<footer class="bar">
+  <span class="bname">CORE TERMINAL</span>
+  <span id="feed">FEED –</span>
+  <span id="layoutName"></span>
+  <span class="grow"></span>
+  <span id="clock"></span>
+</footer>
+
+<script src="vendor/lightweight-charts.js"></script>
+<script src="indicator.js"></script>
+<script src="app.js"></script>
+<script src="tools.js"></script>
+<script src="levels.js"></script>
+<script src="sltp.js"></script>
+<script src="replay.js"></script>
+<script src="panel.js"></script>
+<script src="inspector.js"></script>
+<script src="orderbook.js"></script>
+<script src="main.js"></script>
+<script src="dock.js"></script>
+<script src="hooter.js"></script>
+<script src="trade.js"></script>
+<script src="engine.js"></script>
+</body>
+</html>
