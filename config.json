@@ -1,0 +1,7 @@
+{
+  "watch": [{ "symbol": "BTCUSDT", "interval": "5m" }],
+  "candles": "ha",
+  "sizeUsdt": 200,
+  "port": 8001,
+  "testnet": "https://testnet.binancefuture.com"
+}

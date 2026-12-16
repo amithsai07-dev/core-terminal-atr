@@ -1,0 +1,14 @@
+.env
+env.txt
+state.json
+exits_state.json
+__pycache__/
+**/__pycache__/
+*.pyc
+.venv/
+engine/exit_engine
+books.db
+books.db-shm
+books.db-wal
+logs/
+.DS_Store
