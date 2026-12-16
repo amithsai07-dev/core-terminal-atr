@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manual - Core Terminal</title>
+<script>try{var t=JSON.parse(localStorage.getItem('theme'));document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
+<link rel="stylesheet" href="style.css">
+<style>
+body{overflow:auto;display:block}
+.wrap{max-width:960px;margin:0 auto;padding:10px 14px 40px}
+header.h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:2px solid var(--amber);margin-bottom:14px}
+header.h b{color:var(--amber-ink);letter-spacing:.08em} header.h a{color:var(--text)} .grow{flex:1} .dim{color:var(--dim)}
+.top{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
+.top label,.pf .pl{display:flex;flex-direction:column;gap:3px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.top input,.pf input{background:var(--bg);border:1px solid var(--line2);color:var(--text);padding:6px 8px;font:14px var(--mono);text-transform:uppercase;width:150px}
+.top input[type=number]{width:120px;text-transform:none} .top input#lev{width:90px}
+.pf select,.pbar select{background:var(--bg);border:1px solid var(--line2);color:var(--text);padding:6px 6px;font:12px var(--mono)}
+.quote{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dim);padding-bottom:6px}
+.quote b{color:var(--text)} .quote .b{color:var(--buy)} .quote .a{color:var(--sell)}
+.prot{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px}
+.pf{display:flex;align-items:flex-end;gap:6px}
+.pf .pl{flex-direction:row;align-items:center;min-width:78px;padding-bottom:8px;color:var(--amber-ink);font-weight:700}
+.pf input{width:96px;text-transform:none}
+.pad{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.col{display:flex;flex-direction:column;gap:12px}
+.mb{height:92px;font:700 18px var(--mono);letter-spacing:.1em;text-transform:uppercase;border:2px solid;cursor:pointer}
+.mb:disabled{opacity:.45;cursor:not-allowed}
+.mb.buy{border-color:var(--buy)} .mb.sell{border-color:var(--sell)}
+.mb.buy.market{background:var(--buy);color:var(--on-buy)} .mb.sell.market{background:var(--sell);color:var(--on-sell)}
+.mb.buy.limit{background:var(--buy-dim);color:var(--buy)} .mb.sell.limit{background:var(--sell-dim);color:var(--sell)}
+.mb:not(:disabled):hover{filter:brightness(1.12)} .mb:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.mb.exit{height:50px;font-size:14px;border-color:var(--amber)}
+.mb.exit.sel{background:var(--amber);color:var(--on-amber)} .mb.exit.all{background:transparent;color:var(--amber-ink)}
+.pbar{display:grid;grid-template-columns:auto 1fr 1fr;gap:12px;align-items:center;margin-top:10px}
+.pbar label{display:flex;align-items:center;gap:8px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.msg{min-height:20px;margin:10px 0 0;font-size:12px} .msg.ok{color:var(--buy)} .msg.err{color:var(--sell)}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:18px 0 6px;color:var(--amber-ink)}
+.tw{overflow-x:auto;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line)}
+th{background:var(--panel2);color:var(--dim);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+th:first-child,td:first-child{text-align:left}
+td.ck,th.ck{width:34px;text-align:center;padding:6px 4px} td.l,th.l{text-align:left}
+tr.sel td{background:var(--hover)}
+.pos{color:var(--buy)} .neg{color:var(--sell)} .open{color:var(--amber-ink)} .empty{color:var(--dim);padding:14px 10px;text-align:left}
+.lk{background:none;border:0;padding:0 0 0 8px;color:var(--amber-ink);text-decoration:underline;cursor:pointer;font:inherit}
+@media (max-width:560px){.mb{height:74px;font-size:15px}.quote{margin-left:0;width:100%}.pbar{grid-template-columns:1fr 1fr}.pbar label{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="h"><b>MANUAL TRADING</b><span class="dim">Binance testnet</span><div class="grow"></div><a href="/">Back to terminal</a></header>
+
+  <div class="top">
+    <label>Symbol <input id="sym" autocomplete="off" spellcheck="false" maxlength="20"></label>
+    <label>Size (USDT) <input id="usd" type="number" min="1" step="10"></label>
+    <label>Leverage (x) <input id="lev" type="number" min="1" max="125" step="1"></label>
+    <div class="quote" id="quote" aria-live="off">bid – · ask –</div>
+  </div>
+
+  <div class="prot">
+    <div class="pf"><span class="pl">Stop loss</span>
+      <input id="sl" autocomplete="off" spellcheck="false" inputmode="decimal" placeholder="off" maxlength="20" aria-label="Stop loss value">
+      <select id="slu" aria-label="Stop loss unit"><option value="price">Price</option><option value="pct">%</option></select>
+      <select id="slo" aria-label="Stop loss order type"><option value="market">Market</option><option value="limit">Limit</option></select></div>
+    <div class="pf"><span class="pl">Take profit</span>
+      <input id="tp" autocomplete="off" spellcheck="false" inputmode="decimal" placeholder="off" maxlength="20" aria-label="Take profit value">
+      <select id="tpu" aria-label="Take profit unit"><option value="price">Price</option><option value="pct">%</option></select>
+      <select id="tpo" aria-label="Take profit order type"><option value="market">Market</option><option value="limit">Limit</option></select></div>
+  </div>
+
+  <div class="pad">
+    <div class="col">
+      <button class="mb buy market" data-side="BUY" data-kind="market">Market Buy</button>
+      <button class="mb buy limit" data-side="BUY" data-kind="limit">Limit Buy</button>
+    </div>
+    <div class="col">
+      <button class="mb sell market" data-side="SELL" data-kind="market">Market Sell</button>
+      <button class="mb sell limit" data-side="SELL" data-kind="limit">Limit Sell</button>
+    </div>
+  </div>
+  <p class="msg" id="msg" role="status"></p>
+
+  <h2>Open positions</h2>
+  <div class="tw"><table>
+    <thead><tr><th class="ck"><input type="checkbox" id="pAll" aria-label="Select all positions"></th><th class="l">Symbol</th><th>Side</th><th>Size</th><th>Entry</th><th>Lev</th><th>uPnL</th></tr></thead>
+    <tbody id="pRows"><tr><td class="empty" colspan="7">No open positions</td></tr></tbody>
+  </table></div>
+  <div class="pbar">
+    <label>Exit with <select id="xk" aria-label="Exit order type"><option value="market">Market</option><option value="limit">Limit</option></select></label>
+    <button class="mb exit sel" id="exSel" data-exit="sel" disabled>Exit selected</button>
+    <button class="mb exit all" id="exAll" data-exit="all" disabled>Exit all</button>
+  </div>
+
+  <h2>Order status</h2>
+  <div class="tw"><table>
+    <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Type</th><th>Lev</th><th>Price</th><th>Filled</th><th>Avg</th><th>Status</th></tr></thead>
+    <tbody id="rows"><tr><td class="empty" colspan="9">No orders yet</td></tr></tbody>
+  </table></div>
+</div>
+<script>
+(() => {
+  const $ = (i) => document.getElementById(i), ls = localStorage;
+  const get = (k, d) => { try { const v = JSON.parse(ls.getItem(k)); return v == null ? d : v; } catch { return d; } };
+  const set = (k, v) => { try { ls.setItem(k, JSON.stringify(v)); } catch {} };
+  const btns = [...document.querySelectorAll('.mb')];
+  const sel = new Set(); let positions = [], sending = false;
+
+  $('sym').value = get('manualSym', ''); $('usd').value = get('manualUsd', '');
+  for (const id of ['slu', 'slo', 'tpu', 'tpo', 'xk']) { $(id).value = get('m_' + id, $(id).value); $(id).onchange = () => set('m_' + id, $(id).value); }
+  fetch('/api/state').then((r) => r.json()).then((d) => {
+    if (!$('sym').value) $('sym').value = (d.watch[0] && d.watch[0].sym) || 'BTCUSDT';
+    if (!$('usd').value) $('usd').value = d.S.sizeUsdt;
+  }).catch(() => { if (!$('sym').value) $('sym').value = 'BTCUSDT'; if (!$('usd').value) $('usd').value = 200; });
+  $('sym').oninput = () => { $('sym').value = $('sym').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); set('manualSym', $('sym').value); };
+  $('usd').onchange = () => set('manualUsd', $('usd').value);
+
+  // leverage: shown from the exchange for the chosen symbol, sent with every order
+  let levFor = '';
+  async function loadLev() {
+    const sym = $('sym').value; if (sym.length < 5 || sym === levFor) return; levFor = sym;
+    try { const j = await (await fetch('/api/manual?symbol=' + encodeURIComponent(sym))).json(); if (j.leverage && $('sym').value === sym) $('lev').value = j.leverage; else if (!$('lev').value) $('lev').value = get('manualLev', ''); } catch {}
+  }
+  let lt; $('sym').addEventListener('input', () => { clearTimeout(lt); lt = setTimeout(loadLev, 600); });
+  $('lev').onchange = () => set('manualLev', $('lev').value);
+  setTimeout(loadLev, 400);
+
+  const msg = (t, c) => { $('msg').textContent = t; $('msg').className = 'msg ' + (c || ''); };
+  const cell = (tr, text, cls) => { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; return td; };
+  const num = (v) => (+v).toString();
+  const busy = (on) => { sending = on; btns.forEach((b) => { b.disabled = on; }); if (!on) syncSel(); };
+  const prot = (role) => { const v = $(role).value.trim(); return v ? { v, unit: $(role + 'u').value, ord: $(role + 'o').value } : null; };
+
+  async function place(side, kind) {
+    const symbol = $('sym').value.trim(), usdt = +$('usd').value, leverage = Math.round(+$('lev').value), sl = prot('sl'), tp = prot('tp');
+    if (!symbol || !(usdt > 0)) return msg('Enter a symbol and a size.', 'err');
+    if ($('lev').value && !(leverage >= 1 && leverage <= 125)) return msg('Leverage must be 1 to 125.', 'err');
+    busy(true); msg('Sending…');
+    try {
+      const r = await fetch('/api/manual', { method: 'POST', body: JSON.stringify({ symbol, side, kind, usdt, leverage: $('lev').value ? leverage : null, sl, tp }) }), j = await r.json();
+      if (!r.ok) msg(j.error || 'Order failed.', 'err');
+      else { const o = j.order, w = j.warn || []; msg(`${side} ${o.qty} ${o.sym} ${kind.toUpperCase()}${o.price ? ' @ ' + o.price : ''}: ${o.status}` + (w.length ? ' · ' + w.join(' · ') : (sl || tp) ? (o.status === 'FILLED' ? ' · SL/TP set' : ' · SL/TP will be set when filled') : ''), w.length ? 'err' : 'ok'); }
+    } catch { msg('Backend not reachable. Start server.py', 'err'); }
+    finally { busy(false); poll(); }
+  }
+
+  async function exitPos(mode) {
+    const kind = $('xk').value, all = mode === 'all', symbols = [...sel];
+    if (all && !positions.length) return msg('No open positions.', 'err');
+    if (!all && !symbols.length) return msg('Select at least one position.', 'err');
+    if (all && !confirm(`Exit all ${positions.length} open position(s) with ${kind.toUpperCase()} orders?`)) return;
+    busy(true); msg('Sending…');
+    try {
+      const r = await fetch('/api/manual/exit', { method: 'POST', body: JSON.stringify({ all, symbols, kind }) }), j = await r.json();
+      if (!r.ok) msg(j.error || 'Exit failed.', 'err');
+      else {
+        const parts = j.results.map((x) => x.error ? `${x.sym} failed: ${x.error}` : `${x.sym} ${kind.toUpperCase()} ${x.order.status}`);
+        msg('Exit: ' + parts.join(' · '), j.results.some((x) => x.error) ? 'err' : 'ok'); sel.clear();
+      }
+    } catch { msg('Backend not reachable. Start server.py', 'err'); }
+    finally { busy(false); poll(); }
+  }
+  btns.forEach((b) => { b.onclick = () => b.dataset.exit ? exitPos(b.dataset.exit) : place(b.dataset.side, b.dataset.kind); });
+
+  async function cancel(id) {
+    try { const r = await fetch('/api/manual/cancel', { method: 'POST', body: JSON.stringify({ id }) }), j = await r.json(); if (!r.ok) msg(j.error || 'Could not cancel.', 'err'); } catch { msg('Backend not reachable.', 'err'); }
+    poll();
+  }
+
+  // ── open positions: pick which ones to exit ──
+  function syncSel() {
+    if (sending) return;
+    $('exSel').disabled = !sel.size; $('exAll').disabled = !positions.length;
+    $('pAll').checked = positions.length > 0 && sel.size === positions.length; $('pAll').indeterminate = sel.size > 0 && sel.size < positions.length;
+  }
+  $('pAll').onchange = () => { sel.clear(); if ($('pAll').checked) positions.forEach((p) => sel.add(p.sym)); drawPos(positions); };
+  function drawPos(list) {
+    positions = list; for (const s of [...sel]) if (!list.some((p) => p.sym === s)) sel.delete(s);
+    const tb = $('pRows'); tb.textContent = '';
+    if (!list.length) { const td = cell(tb.insertRow(), 'No open positions', 'empty'); td.colSpan = 7; }
+    for (const p of list) {
+      const tr = tb.insertRow(), long = p.amt > 0; tr.className = sel.has(p.sym) ? 'sel' : '';
+      const ck = tr.insertCell(); ck.className = 'ck'; const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.has(p.sym); cb.setAttribute('aria-label', 'Select ' + p.sym);
+      cb.onchange = () => { cb.checked ? sel.add(p.sym) : sel.delete(p.sym); tr.className = cb.checked ? 'sel' : ''; syncSel(); }; ck.append(cb);
+      cell(tr, p.sym, 'l'); cell(tr, long ? 'LONG' : 'SHORT', long ? 'pos' : 'neg'); cell(tr, num(Math.abs(p.amt))); cell(tr, num(p.entry)); cell(tr, p.lev + 'x');
+      cell(tr, p.upnl.toFixed(2), p.upnl > 0 ? 'pos' : p.upnl < 0 ? 'neg' : '');
+    }
+    syncSel();
+  }
+
+  // ── order status ──
+  const typ = (o) => { const t = o.otype ? ' · ' + (o.otype === 'limit' ? 'LIMIT' : 'MKT') : ''; return o.role === 'sl' ? 'STOP LOSS' + t : o.role === 'tp' ? 'TAKE PROFIT' + t : o.role === 'exit' ? 'EXIT ' + o.kind.toUpperCase() : o.kind.toUpperCase(); };
+  function draw(orders) {
+    const tb = $('rows'); tb.textContent = '';
+    if (!orders.length) { const td = cell(tb.insertRow(), 'No orders yet', 'empty'); td.colSpan = 9; return; }
+    for (const o of orders) {
+      const tr = tb.insertRow(), open = ['NEW', 'PARTIALLY_FILLED', 'TRIGGERING'].includes(o.status), algo = o.role === 'sl' || o.role === 'tp';
+      cell(tr, new Date(o.ts).toLocaleTimeString()); cell(tr, o.sym); cell(tr, o.side, o.side === 'BUY' ? 'pos' : 'neg');
+      cell(tr, typ(o)); cell(tr, o.lev ? o.lev + 'x' : '–'); cell(tr, o.price ? num(o.price) : 'MKT');
+      cell(tr, algo ? '–' : `${num(o.executed)} / ${num(o.qty)}`); cell(tr, o.avg ? num(o.avg) : '–');
+      const label = algo && o.status === 'NEW' ? 'ARMED' : o.status.replace('_', ' ');
+      const st = cell(tr, label, o.status === 'FILLED' ? 'pos' : open ? 'open' : o.status === 'TRIGGERED' ? '' : 'neg');
+      if (o.note) st.title = o.note;
+      if (open && (o.kind === 'limit' || algo)) { const b = document.createElement('button'); b.className = 'lk'; b.textContent = 'Cancel'; b.onclick = () => cancel(o.rid); st.append(b); }
+    }
+  }
+
+  let inflight = false;
+  async function poll() {
+    if (inflight) return; inflight = true;
+    try {
+      const j = await (await fetch('/api/manual?symbol=' + encodeURIComponent($('sym').value))).json();
+      draw(j.orders); if (j.positions) drawPos(j.positions);
+      const q = j.quote; $('quote').innerHTML = q ? `<span class="b">bid <b>${q.bid}</b></span> · <span class="a">ask <b>${q.ask}</b></span>` : 'bid – · ask –';
+    } catch {} finally { inflight = false; }
+  }
+  poll(); setInterval(poll, 1000);
+})();
+</script>
+</body>
+</html>
