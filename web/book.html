@@ -61,6 +61,8 @@ const post=o=>fetch('/api/book_engine',{method:'POST',body:JSON.stringify(o)}).t
 const SET=[
  ['levels','Book levels','n'],['targetP','Fill target prob','n'],['repriceSec','Reprice (sec)','n'],['deadlineSec','Deadline (sec)','n'],
  ['sweep','Sweep at deadline','c'],['slBuffer','SL buffer (pts)','n'],
+ ['exitCandle','Exit candle','s',[['real','Real (faster)'],['ha','Heikin Ashi']]],
+ ['trailTriggerPts','Trail trigger (pts)','n'],['trailGivebackPct','Trail giveback','n'],['tpPts','Take profit (pts)','n'],
  ['wickRatio','Wick x body','n'],['wickTrend','Wick min trend','n'],['wickConfirm','Wick confirm','n'],
  ['trendMin','Trend min','n'],['trendPull','Trend pullback','n'],['trendResume','Trend resume','n'],
  ['revBig','Rev big trend','n'],['revRun','Rev base','n'],['revPull','Rev pullback','n'],['revResume','Rev resume','n'],
@@ -68,7 +70,7 @@ const SET=[
 ];
 const SIGS=[['wick','Wick Reversal'],['instant','Instant 3rd'],['breakout','Wick Breakout'],['trend','Trend Capture'],['reversal','Reversal Capt.']];
 SIGS.forEach(([k,l])=>{const lb=document.createElement('label');lb.textContent=l;const el=document.createElement('input');el.type='checkbox';el.id='s_'+k;el.onchange=()=>post({action:'config',cfg:{sig:{[k]:el.checked}}});$('cfg').append(lb,el)});
-SET.forEach(([k,l,t])=>{const lab=document.createElement('label');lab.textContent=l;let el=document.createElement('input');el.type=t==='c'?'checkbox':'number';if(t==='n')el.step='any';el.id='c_'+k;el.onchange=()=>post({action:'config',cfg:{[k]:t==='c'?el.checked:el.value}});$('cfg').append(lab,el)});
+SET.forEach(([k,l,t,o])=>{const lab=document.createElement('label');lab.textContent=l;let el;if(t==='s'){el=document.createElement('select');o.forEach(([v,n])=>el.add(new Option(n,v)))}else{el=document.createElement('input');el.type=t==='c'?'checkbox':'number';if(t==='n')el.step='any'}el.id='c_'+k;el.onchange=()=>post({action:'config',cfg:{[k]:t==='c'?el.checked:el.value}});$('cfg').append(lab,el)});
 $('bStart').onclick=()=>post({action:'start',all:true});$('bStop').onclick=()=>post({action:'stop',all:true});$('bSync').onclick=()=>post({action:'sync_terminal'});
 $('aBtn').onclick=()=>post({action:'add',symbol:$('aSym').value,interval:$('aIv').value,sizeUsdt:$('aUsd').value}).then(()=>{$('aSym').value=''});
 $('flt').onchange=()=>load();

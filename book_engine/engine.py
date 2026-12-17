@@ -32,9 +32,13 @@ class BookConfig:
     deadline_sec: float = 20.0
     sweep: bool = True
     sl_buffer: float = 0.0
+    exit_candle: str = 'real'       # 'real' | 'ha'
+    trail_trigger_pts: float = 4.0  # activate trailing SL once MFE >= this many pts (0 = off)
+    trail_giveback_pct: float = 0.40  # allow 40% pullback from peak (locks 60% of MFE)
+    tp_pts: float = 0.0             # fixed take profit in pts (0 = off)
     indicator: str = 'terminal'
     wick_ratio: float = 0.5
-    wick_trend: int = 1
+    wick_trend: int = 2
     wick_confirm: int = 1
     trend_min: int = 3
     trend_pull: int = 3
@@ -125,19 +129,22 @@ class BookEngine:
 
     async def _check_live(self, ts, px):
         if self.pos:
-            p = self.pos
-            if p['side'] == 'BUY':
-                if px > p['best']: p['best'], p['best_ts'] = px, ts
-                p['worst'] = min(p['worst'], px)
-                if px <= p['sl']:
-                    await self.exit_position(ts, px, f"SL hit @ {p['sl']}")
-                    return
-            else:
-                if px < p['best']: p['best'], p['best_ts'] = px, ts
-                p['worst'] = max(p['worst'], px)
-                if px >= p['sl']:
-                    await self.exit_position(ts, px, f"SL hit @ {p['sl']}")
-                    return
+            p, c = self.pos, self.cfg
+            d = 1 if p['side'] == 'BUY' else -1
+            if (d == 1 and px > p['best']) or (d == -1 and px < p['best']):
+                p['best'], p['best_ts'] = px, ts
+            p['worst'] = min(p['worst'], px) if d == 1 else max(p['worst'], px)
+            mfe = (p['best'] - p['avg']) * d
+            if c.tp_pts > 0 and (px - p['avg']) * d >= c.tp_pts:
+                await self.exit_position(ts, px, f"TP hit (+{c.tp_pts} pts)")
+                return
+            if c.trail_trigger_pts > 0 and mfe >= c.trail_trigger_pts:
+                tsl = round(p['best'] - d * c.trail_giveback_pct * mfe, c.pdec)
+                if (d == 1 and tsl > p['sl']) or (d == -1 and tsl < p['sl']):
+                    p['sl'] = tsl
+            if (d == 1 and px <= p['sl']) or (d == -1 and px >= p['sl']):
+                await self.exit_position(ts, px, f"SL hit @ {p['sl']}")
+                return
         if self.entry:
             await self._manage_entry(ts, px)
 
@@ -195,11 +202,13 @@ class BookEngine:
         self.emit(ts, 'CANDLE_CLOSE', o=round(k['o'], 2), h=round(k['h'], 2), l=round(k['l'], 2), c=round(k['c'], 2),
                   ha=col, signal=sig or 'NONE', source=src)
 
-        # 1. Opposite-color Heikin-Ashi exit check (only on candles AFTER entry candle)
+        # 1. Opposite-color exit check (real candle or HA candle, only on candles AFTER entry candle)
         if self.pos and self.idx > self.pos['entry_idx']:
-            want_exit = (self.pos['side'] == 'BUY' and col == 'RED') or (self.pos['side'] == 'SELL' and col == 'GREEN')
+            real_col = 'GREEN' if k['c'] >= k['o'] else 'RED'
+            ex_col = real_col if self.cfg.exit_candle == 'real' else col
+            want_exit = (self.pos['side'] == 'BUY' and ex_col == 'RED') or (self.pos['side'] == 'SELL' and ex_col == 'GREEN')
             if want_exit:
-                await self.exit_position(ts, k['c'], f'opposite HA candle ({col})')
+                await self.exit_position(ts, k['c'], f'opposite {self.cfg.exit_candle.upper()} candle ({ex_col})')
 
         # 2. If accepting & flat and signal fired, cancel any stale unfilled entry and enter immediately
         if self.accepting and sig and not self.pos:

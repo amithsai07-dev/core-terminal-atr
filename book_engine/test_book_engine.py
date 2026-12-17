@@ -15,7 +15,8 @@ def seed():
 async def test_buy_ladder_5_green_then_red_ha_exit():
     events = []
     ex = SimBookExchange(tick=0.01, levels=6, base_qty=2.0, rng_seed=1)
-    cfg = BookConfig(candle_sec=60, size_usdt=200.0, levels=4, target_p=0.90, reprice_sec=5.0, deadline_sec=15.0)
+    cfg = BookConfig(candle_sec=60, size_usdt=200.0, levels=4, target_p=0.90, reprice_sec=5.0, deadline_sec=15.0,
+                     exit_candle='ha', trail_trigger_pts=0.0)
     eng = BookEngine(ex, cfg, log=events.append, history=seed())
 
     # Green signal candle (t=180..240) with low=99.20, close=102.00
@@ -57,7 +58,8 @@ async def test_buy_ladder_5_green_then_red_ha_exit():
 async def test_sell_sl_at_signal_high():
     events = []
     ex = SimBookExchange(tick=0.01, levels=6, base_qty=2.0, rng_seed=2)
-    cfg = BookConfig(candle_sec=60, size_usdt=200.0, levels=4, target_p=0.90, reprice_sec=5.0, deadline_sec=15.0)
+    cfg = BookConfig(candle_sec=60, size_usdt=200.0, levels=4, target_p=0.90, reprice_sec=5.0, deadline_sec=15.0,
+                     exit_candle='ha', trail_trigger_pts=0.0)
     eng = BookEngine(ex, cfg, log=events.append, history=seed())
 
     # Red signal candle (t=180..240) with high=104.50, close=101.00
@@ -119,7 +121,8 @@ async def test_math_ha_indicator_auto_triggers():
 async def test_immediate_buy_after_exit():
     events = []
     ex = SimBookExchange(tick=0.01, levels=6, base_qty=2.0, rng_seed=5)
-    cfg = BookConfig(candle_sec=60, size_usdt=200.0, levels=4, target_p=0.90, reprice_sec=5.0, deadline_sec=10.0)
+    cfg = BookConfig(candle_sec=60, size_usdt=200.0, levels=4, target_p=0.90, reprice_sec=5.0, deadline_sec=10.0,
+                     exit_candle='ha', trail_trigger_pts=0.0)
     eng = BookEngine(ex, cfg, log=events.append, history=seed())
 
     # Enter SELL
@@ -140,12 +143,46 @@ async def test_immediate_buy_after_exit():
     print('5 immediate BUY after SELL exit on same candle ok')
 
 
+async def test_trailing_stop_and_real_candle_exit():
+    events = []
+    ex = SimBookExchange(tick=0.01, levels=6, base_qty=2.0, rng_seed=6)
+    cfg = BookConfig(candle_sec=60, size_usdt=200.0, levels=4, target_p=0.90, reprice_sec=5.0, deadline_sec=10.0,
+                     exit_candle='real', trail_trigger_pts=4.0, trail_giveback_pct=0.40)
+    eng = BookEngine(ex, cfg, log=events.append, history=seed())
+
+    # Enter BUY around 101.0, SL at 99.0
+    await eng.on_tick(180.0, 99.0)
+    eng.force = 'BUY'
+    await eng.on_tick(240.0, 101.0)
+    await eng.on_tick(251.0, 101.0)
+    assert eng.pos is not None and eng.pos['side'] == 'BUY'
+    entry_px = eng.pos['avg']
+
+    # Price rallies +6.0 pts -> MFE=6.0 >= 4.0 -> trail SL locks 60% of +6.0 (+3.6 above entry)
+    await eng.on_tick(260.0, entry_px + 6.0)
+    assert eng.pos['sl'] > entry_px + 3.0, f"expected trailed SL > entry+3.0, got {eng.pos['sl']}"
+    # Pullback hits trailed SL -> exits in profit!
+    await eng.on_tick(270.0, eng.pos['sl'] - 0.05)
+    assert eng.pos is None and eng.trades[0]['pnl_pts'] > 3.0
+
+    # Test real-candle exit: enter BUY at 105.0, next real candle is red (105.0 -> 104.2) -> exits immediately
+    await eng.on_tick(295.0, 105.0)
+    eng.force = 'BUY'
+    await eng.on_tick(300.0, 105.0)
+    await eng.on_tick(311.0, 105.0)
+    await eng.on_tick(355.0, 104.2)
+    await eng.on_tick(360.0, 104.2)
+    assert eng.pos is None and 'opposite REAL candle (RED)' in eng.trades[1]['exit_reason']
+    print('6 trailing stop profit lock + real-candle exit ok')
+
+
 async def main():
     await test_buy_ladder_5_green_then_red_ha_exit()
     await test_sell_sl_at_signal_high()
     await test_reprice_and_cancel_logged()
     await test_math_ha_indicator_auto_triggers()
     await test_immediate_buy_after_exit()
+    await test_trailing_stop_and_real_candle_exit()
     print('ALL PASS')
 
 

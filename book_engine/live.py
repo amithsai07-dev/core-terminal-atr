@@ -5,7 +5,8 @@ from .engine import BookEngine, BookConfig
 
 DEFAULTS = {
     'levels': 4, 'targetP': 0.90, 'repriceSec': 5.0, 'deadlineSec': 20.0, 'sweep': True, 'slBuffer': 0.0,
-    'indicator': 'terminal', 'wickRatio': 0.5, 'wickTrend': 1, 'wickConfirm': 1,
+    'exitCandle': 'real', 'trailTriggerPts': 4.0, 'trailGivebackPct': 0.40, 'tpPts': 0.0,
+    'indicator': 'terminal', 'wickRatio': 0.5, 'wickTrend': 2, 'wickConfirm': 1,
     'trendMin': 3, 'trendPull': 3, 'trendResume': 2,
     'revBig': 5, 'revRun': 2, 'revPull': 2, 'revResume': 2,
     'sig': {'breakout': False, 'instant': False, 'trend': False, 'reversal': False, 'wick': True},
@@ -21,6 +22,16 @@ def interval_sec(iv):
     return int(iv[:-1]) * UNITS.get(iv[-1], 60)
 
 
+async def _retry(fn, tries=3, delay=0.3):
+    for n in range(tries):
+        try:
+            return await fn()
+        except Exception:
+            if n == tries - 1:
+                raise
+            await asyncio.sleep(delay)
+
+
 class BinanceBookExchange:
     """Engine-facing testnet adapter for live order book, trade flow, LIMIT ladder, and MARKET exits."""
 
@@ -29,10 +40,10 @@ class BinanceBookExchange:
         self.recs, self.n, self.on_fill = {}, 0, None
 
     async def book(self):
-        return await self.d['pub']('/fapi/v1/depth', symbol=self.sym, limit=20)
+        return await _retry(lambda: self.d['pub']('/fapi/v1/depth', symbol=self.sym, limit=20))
 
     async def flow(self, side, horizon):
-        trades = await self.d['pub']('/fapi/v1/aggTrades', symbol=self.sym, limit=500)
+        trades = await _retry(lambda: self.d['pub']('/fapi/v1/aggTrades', symbol=self.sym, limit=500))
         return self.d['flow_mu'](trades, side, horizon)
 
     async def place(self, side, kind, price, qty, tag=''):
@@ -160,16 +171,20 @@ class BookLive:
     def update(self, b):
         c = {**self.cfg, 'sig': dict(self.cfg['sig'])}
         for k, typ in (('levels', int), ('targetP', float), ('repriceSec', float), ('deadlineSec', float), ('sweep', bool),
-                       ('slBuffer', float), ('wickRatio', float), ('wickTrend', int), ('wickConfirm', int),
+                       ('slBuffer', float), ('exitCandle', str), ('trailTriggerPts', float), ('trailGivebackPct', float), ('tpPts', float),
+                       ('wickRatio', float), ('wickTrend', int), ('wickConfirm', int),
                        ('trendMin', int), ('trendPull', int), ('trendResume', int),
                        ('revBig', int), ('revRun', int), ('revPull', int), ('revResume', int), ('syncTerminal', bool)):
             if k in b:
                 c[k] = bool(b[k]) if typ is bool else typ(b[k])
+        if c['exitCandle'] not in ('real', 'ha'):
+            raise ValueError('bad exitCandle')
         if isinstance(b.get('sig'), dict):
             for sk, sv in b['sig'].items():
                 if sk in c['sig']:
                     c['sig'][sk] = bool(sv)
-        if not (1 <= c['levels'] <= 8 and 0.5 <= c['targetP'] <= 0.99 and c['repriceSec'] >= 1 and c['deadlineSec'] >= c['repriceSec']):
+        if not (1 <= c['levels'] <= 8 and 0.5 <= c['targetP'] <= 0.99 and c['repriceSec'] >= 1 and c['deadlineSec'] >= c['repriceSec']
+                and 0 <= c['trailGivebackPct'] <= 0.95 and c['trailTriggerPts'] >= 0 and c['tpPts'] >= 0):
             raise ValueError('bad number')
         self.cfg = c
         for i in self.insts.values():
@@ -181,7 +196,9 @@ class BookLive:
         c = self.cfg
         return dict(
             size_usdt=usdt, levels=c['levels'], target_p=c['targetP'], reprice_sec=c['repriceSec'],
-            deadline_sec=c['deadlineSec'], sweep=c['sweep'], sl_buffer=c['slBuffer'], indicator='terminal',
+            deadline_sec=c['deadlineSec'], sweep=c['sweep'], sl_buffer=c['slBuffer'],
+            exit_candle=c['exitCandle'], trail_trigger_pts=c['trailTriggerPts'],
+            trail_giveback_pct=c['trailGivebackPct'], tp_pts=c['tpPts'], indicator='terminal',
             wick_ratio=c['wickRatio'], wick_trend=c['wickTrend'], wick_confirm=c['wickConfirm'],
             trend_min=c['trendMin'], trend_pull=c['trendPull'], trend_resume=c['trendResume'],
             rev_big=c['revBig'], rev_run=c['revRun'], rev_pull=c['revPull'], rev_resume=c['revResume'],

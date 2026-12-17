@@ -104,11 +104,39 @@ $$\text{dir}_t = \operatorname{sgn}(\text{HA}_{C,t} - \text{HA}_{O,t}) \in \{-1,
 
 $$\text{UpperWick}_t = \text{HA}_{H,t} - \max(\text{HA}_{O,t}, \text{HA}_{C,t}), \qquad \text{LowerWick}_t = \min(\text{HA}_{O,t}, \text{HA}_{C,t}) - \text{HA}_{L,t}$$
 
-### 2. Wick Reversal Signal Condition
-For signal bar $j = i - k_{\text{confirm}}$ after a same-direction streak $\text{run}_j \ge T_{\min}$:
+### 2. All Signal Indicators (Mathematical Definitions)
 
-- **BUY:** $\text{dir}_j = -1$, $\text{LowerWick}_j > r \cdot \text{Body}_j$, and for all $m \in \{j+1, \dots, i\}$: $\text{dir}_m = +1$ and $\text{HA}_{L,m} > \text{HA}_{L,j}$.
-- **SELL:** $\text{dir}_j = +1$, $\text{UpperWick}_j > r \cdot \text{Body}_j$, and for all $m \in \{j+1, \dots, i\}$: $\text{dir}_m = -1$ and $\text{HA}_{H,m} < \text{HA}_{H,j}$.
+```mermaid
+flowchart TD
+    OHLC["Closed OHLC Bars"] --> HA["Heikin-Ashi Transform\n(dir, Body, UpperWick, LowerWick)"]
+    HA --> W["Wick Reversal\nwick > ratio * body + confirm"]
+    HA --> I["Instant 3rd\nGRG / RGR + High/Low break"]
+    HA --> B["Wick Breakout\nGRG / RGR arm -> Close > Hi / < Lo"]
+    HA --> T["Trend Capture\nRun >= min -> Pullback -> Resume"]
+    HA --> R["Reversal Capture\nBig >= big -> Base -> Pullback -> Resume"]
+    W & I & B & T & R -->|"Signal (BUY / SELL)"| EXEC["Active Execution Engine\n(Signal / ATR Bracket / Book Ladder)"]
+```
+
+1. **Wick Reversal (`run_wick`):** For signal bar $j = i - k_{\text{confirm}}$ after a same-direction streak $\text{run}_j \ge T_{\min}$:
+   - **BUY:** $\text{dir}_j = -1$, $\text{LowerWick}_j > r \cdot \text{Body}_j$, and $\forall m \in \{j+1, \dots, i\}: \text{dir}_m = +1 \land \text{HA}_{L,m} > \text{HA}_{L,j}$.
+   - **SELL:** $\text{dir}_j = +1$, $\text{UpperWick}_j > r \cdot \text{Body}_j$, and $\forall m \in \{j+1, \dots, i\}: \text{dir}_m = -1 \land \text{HA}_{H,m} < \text{HA}_{H,j}$.
+
+2. **Instant 3rd-Candle (`run_instant`):** Non-overlapping 3-bar direction alternation at $(i-2, i-1, i)$:
+   - **BUY:** $(\text{dir}_{i-2}, \text{dir}_{i-1}, \text{dir}_i) = (+1, -1, +1) \land \text{HA}_{H,i} > \text{HA}_{H,i-1}$.
+   - **SELL:** $(\text{dir}_{i-2}, \text{dir}_{i-1}, \text{dir}_i) = (-1, +1, -1) \land \text{HA}_{L,i} < \text{HA}_{L,i-1}$.
+
+3. **Wick Breakout (`run_breakout`):** 3-bar alternation $(+1,-1,+1)$ or $(-1,+1,-1)$ arms breakout levels $H_{\text{arm}} = \text{HA}_{H,i-1},\; L_{\text{arm}} = \text{HA}_{L,i-1}$. On any subsequent bar $m > i$:
+   - **BUY** if $\text{HA}_{C,m} > H_{\text{arm}}$; **SELL** if $\text{HA}_{C,m} < L_{\text{arm}}$.
+
+4. **Trend Capture (`run_trend`):** State machine over $\text{dir}_t$:
+   - **Trend** accumulates $\text{run} \ge T_{\min}$ in direction $d \in \{-1, +1\}$ $\rightarrow$ **Pullback** of $1 \le \text{pb} \le P_{\max}$ opposite bars $\rightarrow$ **Resume** of $\text{res} \ge R_{\min}$ bars back in direction $d$ fires **BUY** ($d=+1$) or **SELL** ($d=-1$).
+
+5. **Reversal Capture (`run_reversal`):** 3-stage state machine:
+   - **Big Trend** ($\text{run} \ge B_{\min}$ in $d$) arms reversal $\rightarrow$ **Base** ($\ge U_{\min}$ bars in $-d$) $\rightarrow$ **Pullback** ($\le P_{\max}$ bars in $d$) $\rightarrow$ **Resume** ($\ge R_{\min}$ bars in $-d$) fires **SELL** ($d=+1$) or **BUY** ($d=-1$).
+
+6. **SL / TP & Chart Overlays:**
+   - **SL / TP (`sltp_resolve`):** $\text{SL}$ at signal candle low/high (breach checked against real candles); $\text{TP}$ on first opposite-color candle after $\ge \text{minTrend}$ trend candles.
+   - **Chart Overlays (`web/levels.js`, `web/indicator.js`):** `ADH` / `ADL` / `4H` / `1H HH/HL` levels, Zig-Zag, Volume, EMA 20/50, SMA 200, Bollinger Bands, VWAP, RSI 14.
 
 ### 3. Order-Book Multi-Level Ladder (Book Ladder Engine)
 For $L$ price levels $\{p_1, \dots, p_L\}$ on our side of the book, queue ahead $Q_{\text{ahead}}(p_j)$, estimated order slice $q_{\text{est}} = Q_{\text{total}} / L$, and expected aggressor flow $\mu$ over horizon $\Delta t$:
@@ -119,9 +147,11 @@ To achieve target execution probability $P_{\text{target}}$ (default $0.90$), th
 
 $$c = \operatorname{clip}\!\left(\frac{P_{\text{target}} - E[P_{\text{passive}}]}{1 - E[P_{\text{passive}}]},\; 0,\; 1\right), \qquad q_j = (1 - c)\, Q_{\text{total}}\, w_j$$
 
-### 4. Stop Loss & Exit Rules (Book Ladder Engine)
-- **Stop Loss:** $\text{SL}_{\text{BUY}} = \min(\text{HA}_{L,j}, L_j) - \delta_{\text{buf}}$, $\quad \text{SL}_{\text{SELL}} = \max(\text{HA}_{H,j}, H_j) + \delta_{\text{buf}}$.
-- **Heikin-Ashi Exit:** Exit at market on the close of the first subsequent candle $t > t_{\text{entry}}$ with opposite HA direction ($\text{dir}_t = -1$ for BUY, $\text{dir}_t = +1$ for SELL).
+### 4. Stop Loss, Trailing Profit Lock & Exit Rules (Book Ladder Engine)
+- **Initial Stop Loss:** $\text{SL}_{\text{BUY}} = \min(\text{HA}_{L,j}, L_j) - \delta_{\text{buf}}$, $\quad \text{SL}_{\text{SELL}} = \max(\text{HA}_{H,j}, H_j) + \delta_{\text{buf}}$.
+- **Trailing Profit Lock:** Once $\text{MFE} = (\text{Best} - \text{Entry}) \cdot d \ge \Delta_{\text{trigger}}$ (default $4.0\text{ pts}$), SL ratchets to lock $(1 - \gamma)$ of peak profit ($\gamma = 0.40$):
+  $$\text{SL}_{\text{trail}} = \text{Best} - d \cdot \gamma \cdot \text{MFE}$$
+- **Candle Exit:** Exit at market on the close of the first subsequent candle $t > t_{\text{entry}}$ with opposite **Real** (default) or **Heikin-Ashi** color.
 
 ### 5. ATR Bracket Projections (ATR Bracket Engine)
 $$\text{Range} = H - L, \qquad \text{Upper} = H + \text{Range}, \qquad \text{Lower} = L - \text{Range}$$
