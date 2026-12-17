@@ -37,7 +37,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 </style></head>
 <body><div class="wrap">
 <header class="h"><b>ATR BRACKET</b><a href="/">&larr; Terminal</a>
-  <div id="engSw" class="seg" role="group" aria-label="Execution engine"><button data-e="signal">Signal engine</button><button data-e="bracket">ATR bracket</button></div>
+  <div id="engSw" class="seg" role="group" aria-label="Execution engine"><button data-e="signal">Signal engine</button><button data-e="bracket">ATR bracket</button><button data-e="book">Book ladder</button></div>
   <span class="grow"></span><span id="st" class="dim"></span>
   <button id="bStart" class="go">Start all</button><button id="bStop" class="stop">Stop all</button>
 </header>
@@ -50,7 +50,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
     <span class="dim">one per symbol, symbol must exist on the testnet</span></div></div>
 <div class="cols">
   <div>
-    <div class="box"><h3>Settings (shared by all instruments)</h3><div class="bd f" id="cfg"></div></div>
+    <div class="box"><h3><span>Settings (shared by all instruments)</span><span class="grow"></span><button id="bSync" style="font-size:11px;padding:3px 9px">Sync from terminal</button></h3><div class="bd f" id="cfg"></div></div>
     <div class="box"><h3>How it works</h3><div class="bd dim">Before each candle closes the engine reads its high / low, range = high - low, and places a BUY stop at high + range and a SELL stop at low - range (testnet). At the close: BUY signal keeps the BUY order, SELL signal keeps the SELL order, no signal cancels both. An executed order is closed at the close of the first reversal candle. Every closed trade is logged with the most it could have made.</div></div>
   </div>
   <div>
@@ -69,15 +69,16 @@ const post=o=>fetch('/api/bracket',{method:'POST',body:JSON.stringify(o)}).then(
 const SET=[['leadSec','Place orders before close (sec)','n'],
  ['mode','Orders','s',[['breakout','Breakout (buy above)'],['fade','Fade (sell above)']]],
  ['atrMode','ATR','s',[['range','High - low'],['wilder','Wilder ATR']]],['atrPeriod','Wilder period','n'],
- ['indicator','Signal','s',[['wick','Wick Reversal'],['instant','Instant 3rd'],['breakout','Wick Breakout'],['trend','Trend Capture'],['reversal','Reversal Capt.']]],
+ ['indicator','Signal','s',[['terminal','Terminal (all active)'],['wick','Wick Reversal'],['instant','Instant 3rd'],['breakout','Wick Breakout'],['trend','Trend Capture'],['reversal','Reversal Capt.']]],
  ['wickRatio','Wick x body','n'],['wickTrend','Min trend','n'],['wickConfirm','Confirm candles','n'],
  ['candleType','Candles for signal','s',[['ha','Heikin Ashi'],['real','Normal']]],['keepCandles','Keep orders (candles)','n'],
  ['exitOn','Exit on reversal candle','s',[['opposite_signal','Opposite signal'],['opposite_color','Opposite colour'],['none','Never']]],
- ['flattenRejected','Close fills that are not kept','c']];
+ ['flattenRejected','Close fills that are not kept','c'],
+ ['syncTerminal','Auto-sync with terminal','c']];
 SET.forEach(([k,l,t,o])=>{const lab=document.createElement('label');lab.textContent=l;lab.htmlFor='c_'+k;let el;
  if(t==='s'){el=document.createElement('select');o.forEach(([v,n])=>el.add(new Option(n,v)))}else{el=document.createElement('input');el.type=t==='n'?'number':t==='c'?'checkbox':'text';if(t==='n')el.step='any'}
  el.id='c_'+k;el.onchange=()=>post({action:'config',cfg:{[k]:t==='c'?el.checked:el.value}});$('cfg').append(lab,el)});
-$('bStart').onclick=()=>post({action:'start',all:true});$('bStop').onclick=()=>post({action:'stop',all:true});
+$('bStart').onclick=()=>post({action:'start',all:true});$('bStop').onclick=()=>post({action:'stop',all:true});$('bSync').onclick=()=>post({action:'sync_terminal'});
 function table(rows,heads,empty){return rows.length?'<table><tr>'+heads.map(h=>`<th>${h}</th>`).join('')+'</tr>'+rows.join('')+'</table>':`<div class="empty">${empty}</div>`}
 $('aBtn').onclick=()=>post({action:'add',symbol:$('aSym').value,interval:$('aIv').value,sizeUsdt:$('aUsd').value}).then(()=>{$('aSym').value=''});
 $('flt').onchange=()=>load();

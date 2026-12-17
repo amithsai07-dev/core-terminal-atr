@@ -46,6 +46,9 @@ class Config:
     flatten_rejected: bool = True   # close the position of an order that filled but was not kept
     exit_on: str = 'opposite_signal'  # 'opposite_signal' | 'opposite_color' | 'none'
     min_range: float = 0.0
+    sig: dict | None = None
+    trend_cfg: dict | None = None
+    rev_cfg: dict | None = None
 
 
 async def _c(v):
@@ -157,8 +160,9 @@ class Engine:
             if last <= self.idx:
                 del self.kept[oid]
                 if await self._cancel(oid, 'expired', ts): self.emit(ts, 'ORDER_CANCELED', id=oid, reason='expired (kept order not filled in time)')
-        auto = signal_on_last(self.closed, cfg.indicator, cfg.candle_type,   # 2. signal
-                              {'ratio': cfg.wick_ratio, 'trend': cfg.wick_trend, 'confirm': cfg.wick_confirm})
+        wc = {'ratio': cfg.wick_ratio, 'trend': cfg.wick_trend, 'confirm': cfg.wick_confirm}
+        scfg = {'sig': cfg.sig, 'wickCfg': wc, 'trendCfg': cfg.trend_cfg, 'revCfg': cfg.rev_cfg} if cfg.indicator == 'terminal' else wc
+        auto = signal_on_last(self.closed, cfg.indicator, cfg.candle_type, scfg)   # 2. signal
         if self.force is not None:
             sig = None if self.force == 'NONE' else self.force; src = 'forced'
             if not self.force_sticky: self.force = None

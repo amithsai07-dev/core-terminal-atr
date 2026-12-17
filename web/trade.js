@@ -58,8 +58,8 @@
       for (const [id, v] of [['xTarget', Math.round(X.target * 100)], ['xHor', X.horizon], ['xDead', X.deadline], ['xLev', X.levels]]) if (document.activeElement !== $(id)) $(id).value = v;
       if (document.activeElement !== $('eFeed')) $('eFeed').value = S.exitCfg.priceFeed;
       $('tState').innerHTML = kv([
-        ['Engine', S.engine === 'bracket' ? 'ATR BRACKET' : 'SIGNAL ENGINE'],
-        ['Status', S.engine === 'bracket' ? 'SIGNAL OFF (BRACKET)' : (S.armed ? 'ARMED' : 'DISARMED'), S.engine === 'bracket' ? 'neg' : (S.armed ? 'pos' : 'neg')],
+        ['Engine', S.engine === 'bracket' ? 'ATR BRACKET' : S.engine === 'book' ? 'BOOK LADDER' : 'SIGNAL ENGINE'],
+        ['Status', S.engine !== 'signal' ? `SIGNAL OFF (${S.engine.toUpperCase()})` : (S.armed ? 'ARMED' : 'DISARMED'), S.engine !== 'signal' ? 'neg' : (S.armed ? 'pos' : 'neg')],
         ['Mode', X.mode === 'limit' ? 'Smart limit' : 'Market'],
         ['Size', `${S.sizeUsdt} USDT`],
       ]);
@@ -152,7 +152,7 @@
     msg.textContent = e.msg;
     row.append(t, k, msg); log.prepend(row);
     while (log.children.length > 300) log.lastChild.remove();
-    if (['order', 'error', 'sl', 'tp', 'bracket'].includes(e.type)) acct();
+    if (['order', 'error', 'sl', 'tp', 'bracket', 'book'].includes(e.type)) acct();
   };
   pushInd(); syncWatch(); setInterval(syncWatch, 1500); setInterval(refresh, 3000); acct(); setInterval(acct, 5000);
 })();

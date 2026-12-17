@@ -6,7 +6,7 @@
   const paint = (e) => {
     cur = e;
     sw.querySelectorAll('button').forEach((b) => { const on = b.dataset.e === e; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    const arm = $('tArm'); if (arm) { arm.disabled = e === 'bracket'; arm.title = e === 'bracket' ? 'Auto-trading is off while the ATR bracket engine is selected' : 'Arm / disarm auto-trading'; arm.style.opacity = e === 'bracket' ? .45 : ''; }
+    const arm = $('tArm'); if (arm) { arm.disabled = e !== 'signal'; arm.title = e !== 'signal' ? `Auto-trading is off while ${e} engine is selected` : 'Arm / disarm auto-trading'; arm.style.opacity = e !== 'signal' ? .45 : ''; }
   };
   const poll = () => fetch('/api/state').then((r) => r.json()).then((d) => paint(d.S.engine || 'signal')).catch(() => {});
   sw.addEventListener('click', async (ev) => {

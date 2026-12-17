@@ -9,8 +9,8 @@ from .engine import Engine, Config
 from .signals import INDICATORS
 
 # settings shared by every instrument; each instrument has its own symbol, interval and size (USDT per order)
-DEFAULTS = {'leadSec': 15.0, 'mode': 'breakout', 'atrMode': 'range', 'atrPeriod': 14, 'indicator': 'wick', 'candleType': 'ha',
-            'wickRatio': 0.5, 'wickTrend': 1, 'wickConfirm': 1, 'keepCandles': 1, 'exitOn': 'opposite_signal', 'flattenRejected': True}
+DEFAULTS = {'leadSec': 15.0, 'mode': 'breakout', 'atrMode': 'range', 'atrPeriod': 14, 'indicator': 'terminal', 'candleType': 'ha',
+            'wickRatio': 0.5, 'wickTrend': 1, 'wickConfirm': 1, 'keepCandles': 1, 'exitOn': 'opposite_signal', 'flattenRejected': True, 'syncTerminal': True}
 DEFAULT_INSTS = [{'symbol': 'XAUUSDT', 'interval': '5m', 'sizeUsdt': 200.0}]
 import re
 SYM_OK = re.compile(r'^[A-Z0-9]{2,20}$'); IV_OK = re.compile(r'^\d+[smhdw]$')
@@ -126,7 +126,7 @@ class Inst:
 class Bracket:
     """Runs one bracket Engine per instrument (many at the same time). Shared settings, per-instrument symbol / interval / size."""
     def __init__(self, d):
-        self.d = d; self.cfg = {**DEFAULTS}; self.insts = {}; self.trades = []; self.timer = None
+        self.d = d; self.cfg = {**DEFAULTS}; self.term = {'sig': {}, 'trendCfg': {}, 'revCfg': {}}; self.insts = {}; self.trades = []; self.timer = None
         self.logs = []; self.seq = 0
         self.dir = Path(d['root']) / 'logs'; self.dir.mkdir(exist_ok=True)
         self.evf = open(self.dir / 'bracket_events.jsonl', 'a', buffering=1)
@@ -149,7 +149,7 @@ class Bracket:
     def update(self, b):
         c = dict(self.cfg)                                   # validate a copy: a bad value must never reach the live config
         for k, typ in (('leadSec', float), ('mode', str), ('atrMode', str), ('atrPeriod', int), ('indicator', str), ('candleType', str), ('wickRatio', float),
-                       ('wickTrend', int), ('wickConfirm', int), ('keepCandles', int), ('exitOn', str), ('flattenRejected', bool)):
+                       ('wickTrend', int), ('wickConfirm', int), ('keepCandles', int), ('exitOn', str), ('flattenRejected', bool), ('syncTerminal', bool)):
             if k in b: c[k] = bool(b[k]) if typ is bool else typ(b[k])
         if c['mode'] not in ('breakout', 'fade') or c['atrMode'] not in ('range', 'wilder') or c['indicator'] not in INDICATORS \
            or c['candleType'] not in ('ha', 'real') or c['exitOn'] not in ('opposite_signal', 'opposite_color', 'none'): raise ValueError('bad option')
@@ -162,7 +162,36 @@ class Bracket:
     def _engine_cfg_fields(self):
         c = self.cfg
         return dict(lead_sec=c['leadSec'], mode=c['mode'], atr_mode=c['atrMode'], atr_period=c['atrPeriod'], indicator=c['indicator'], candle_type=c['candleType'],
-                    wick_ratio=c['wickRatio'], wick_trend=c['wickTrend'], wick_confirm=c['wickConfirm'], keep_candles=c['keepCandles'], exit_on=c['exitOn'], flatten_rejected=c['flattenRejected'])
+                    wick_ratio=c['wickRatio'], wick_trend=c['wickTrend'], wick_confirm=c['wickConfirm'], keep_candles=c['keepCandles'], exit_on=c['exitOn'], flatten_rejected=c['flattenRejected'],
+                    sig=dict(self.term['sig']), trend_cfg=dict(self.term['trendCfg']), rev_cfg=dict(self.term['revCfg']))
+
+    def sync_from_terminal(self, s, watch_items=None, force=False):
+        """Mirror main terminal's indicators, indicator configs, candle type, and (for stopped instruments) symbols/timeframes."""
+        if not force and not self.cfg.get('syncTerminal', True): return
+        wc = s.get('wickCfg') or {}
+        self.cfg['indicator'] = 'terminal'
+        if s.get('candles') in ('ha', 'real'): self.cfg['candleType'] = s['candles']
+        if float(wc.get('ratio') or 0) > 0: self.cfg['wickRatio'] = float(wc['ratio'])
+        if int(wc.get('trend') or 0) >= 1: self.cfg['wickTrend'] = int(wc['trend'])
+        if int(wc.get('confirm') or 0) >= 1: self.cfg['wickConfirm'] = int(wc['confirm'])
+        self.term = {'sig': dict(s.get('sig') or {}), 'trendCfg': dict(s.get('trendCfg') or {}), 'revCfg': dict(s.get('revCfg') or {})}
+        if watch_items:
+            sizes = {i.sym: i.usdt for i in self.insts.values()}
+            running = {i.sym: i for i in self.insts.values() if i.eng is not None}
+            default_sz = float(s.get('sizeUsdt') or 200)
+            new_insts = {i.key: i for i in running.values()}
+            seen = set(running)
+            for w in watch_items:
+                sym = str(w.get('symbol') or '').strip().upper()
+                iv = str(w.get('interval') or '5m').strip().lower()
+                if not sym or sym in seen or not SYM_OK.match(sym) or not IV_OK.match(iv): continue
+                seen.add(sym)
+                inst = Inst(sym, iv, sizes.get(sym, default_sz))
+                new_insts[inst.key] = inst
+                if len(new_insts) >= 20: break
+            if new_insts: self.insts = new_insts
+        for i in self.insts.values():
+            if i.eng: i.eng.cfg.__dict__.update(self._engine_cfg_fields())
 
     # ── instruments ──
     def add_inst(self, symbol, interval, sizeUsdt):

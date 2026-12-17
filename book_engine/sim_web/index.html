@@ -1,0 +1,149 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Order-Book Engine · Simulator</title>
+<style>
+:root{--bg:#0b0e11;--p:#12161c;--l:#202630;--t:#e6edf3;--d:#8b949e;--g:#16c784;--r:#ea3943;--a:#f7931a;--b:#58a6ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--t);font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+.top{display:flex;gap:10px;align-items:center;padding:8px 14px;background:var(--p);border-bottom:1px solid var(--l);flex-wrap:wrap}
+.top b{color:var(--a);letter-spacing:.5px}
+button,select,input{background:#181d25;color:var(--t);border:1px solid var(--l);padding:4px 9px;font:inherit;border-radius:2px;cursor:pointer}
+button:hover{border-color:var(--a)}button.on{background:var(--a);color:#000;border-color:var(--a);font-weight:700}
+button.g{background:#123828;border-color:var(--g);color:var(--g)}button.r{background:#3a161b;border-color:var(--r);color:var(--r)}
+.wrap{display:grid;grid-template-columns:1.35fr 1fr;gap:10px;padding:10px}
+.col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.box{background:var(--p);border:1px solid var(--l)}
+.box h3{margin:0;padding:7px 10px;font-size:11px;text-transform:uppercase;color:var(--d);border-bottom:1px solid var(--l);display:flex;align-items:center;gap:8px}
+.bd{padding:8px 10px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.stat{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;padding:8px 10px;background:var(--p);border-bottom:1px solid var(--l)}
+.stat div i{display:block;font-style:normal;font-size:10px;color:var(--d);text-transform:uppercase}
+.stat div b{font-size:13px}
+.scroll{max-height:240px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:11px}
+th,td{padding:4px 8px;text-align:left;border-bottom:1px solid var(--l)}
+th{color:var(--d);font-weight:600;position:sticky;top:0;background:var(--p)}
+.B{color:var(--g)}.S{color:var(--r)}.A{color:var(--a)}.dim{color:var(--d)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tag{display:inline-block;padding:1px 5px;font-size:10px;border-radius:2px;background:#1e242e}
+.t-ORDER_PLACED{color:var(--b)}.t-ORDER_FILLED{color:var(--g)}.t-ORDER_CANCELED{color:var(--a)}.t-TRADE_CLOSED{color:#d2a8ff}.t-SIGNAL_ENTRY{color:var(--g);font-weight:700}
+.cfg{display:grid;grid-template-columns:1fr 90px;gap:4px 8px;align-items:center;font-size:11px}
+.cfg input,.cfg select{width:100%;padding:3px 5px}
+</style></head><body>
+<div class="top">
+  <b>ORDER-BOOK LADDER ENGINE · SIMULATOR</b>
+  <span id="sym" class="dim">XAUUSDT · 5M · HEIKIN ASHI</span>
+  <span style="flex:1"></span>
+  <button id="bStart" class="g">Start</button>
+  <button id="bPause">Pause</button>
+  <button id="bReset" class="r">Reset</button>
+  <label class="dim">Speed <select id="spd"><option value="1">1x</option><option value="5">5x</option><option value="20" selected>20x</option><option value="60">60x</option></select></label>
+</div>
+<div class="stat" id="stat"></div>
+<div class="wrap">
+  <div class="col">
+    <div class="box"><h3>Heikin-Ashi Chart <span id="cinfo" class="dim" style="margin-left:auto"></span></h3><div id="chart" style="height:340px"></div></div>
+    <div class="box"><h3>Price Direction &amp; Signal Controls</h3>
+      <div class="bd" style="display:flex;flex-direction:column;gap:8px">
+        <div class="row">
+          <span class="dim">Direction:</span>
+          <button data-dir="up" class="g">Up</button>
+          <button data-dir="down" class="r">Down</button>
+          <button data-dir="flat">Flat</button>
+          <button data-dir="random" class="on">Random</button>
+          <span class="dim" style="margin-left:8px">Jump:</span>
+          <button data-jmp="-5">-5</button><button data-jmp="-1">-1</button><button data-jmp="1">+1</button><button data-jmp="5">+5</button>
+        </div>
+        <div class="row">
+          <span class="dim">Next close signal:</span>
+          <button data-frc="AUTO" class="on">Auto (Terminal)</button>
+          <button data-frc="BUY" class="g">Force BUY</button>
+          <button data-frc="SELL" class="r">Force SELL</button>
+          <button data-frc="NONE">Force NONE</button>
+          <button id="bClose" class="r" style="margin-left:auto">Close pos now</button>
+        </div>
+        <div class="row" id="sigs">
+          <span class="dim">Terminal indicators:</span>
+        </div>
+      </div>
+    </div>
+    <div class="box"><h3>Event Log (placed · executed · canceled · exits)</h3><div class="scroll" style="max-height:290px"><table id="logTbl"></table></div></div>
+  </div>
+  <div class="col">
+    <div class="box"><h3>Live Order Book (Bids / Asks)</h3><div class="bd grid2" id="book"></div></div>
+    <div class="box"><h3>Current Pending Orders (Ladder)</h3><div class="scroll" id="ords"></div></div>
+    <div class="box"><h3>Open Position &amp; Signal-Candle SL</h3><div class="bd" id="pos"></div></div>
+    <div class="box"><h3>Closed Trades</h3><div class="scroll" id="trades"></div></div>
+    <div class="box"><h3>Indicators (Inside Engine)</h3><div class="bd cfg" id="indCfg"></div></div>
+    <div class="box"><h3>Order-Book Execution Settings</h3><div class="bd cfg" id="cfg"></div></div>
+  </div>
+</div>
+<script src="/lightweight-charts.js"></script>
+<script>
+const $=id=>document.getElementById(id),f=(v,d=2)=>v==null?'-':Number(v).toFixed(d),sg=v=>(v>0?'+':'')+f(v),cl=v=>v>0?'B':v<0?'S':'';
+const post=(a,v)=>fetch('/api/control',{method:'POST',body:JSON.stringify({action:a,v})});
+const chart=LightweightCharts.createChart($('chart'),{layout:{background:{color:'#12161c'},textColor:'#8b949e'},grid:{vertLines:{color:'#1a1f28'},horzLines:{color:'#1a1f28'}},timeScale:{timeVisible:true,secondsVisible:true}});
+const series=chart.addCandlestickSeries({upColor:'#16c784',downColor:'#ea3943',borderUpColor:'#16c784',borderDownColor:'#ea3943',wickUpColor:'#16c784',wickDownColor:'#ea3943'});
+let lines=[],lastDir='random',lastFrc='AUTO';
+const SET=[['size_usdt','Order size (USDT)','n'],['levels','Book levels','n'],['target_p','Fill target prob','n'],['reprice_sec','Reprice (sec)','n'],['deadline_sec','Deadline (sec)','n'],['sweep','Sweep at deadline','c'],['sl_buffer','SL buffer (pts)','n']];
+const IND_SET=[['wick_ratio','Wick x body','n'],['wick_trend','Wick min trend','n'],['wick_confirm','Wick confirm','n'],['trend_min','Trend min','n'],['trend_pull','Trend pullback','n'],['trend_resume','Trend resume','n'],['rev_big','Rev big trend','n'],['rev_run','Rev base','n'],['rev_pull','Rev pullback','n'],['rev_resume','Rev resume','n']];
+const addFields=(arr,elId)=>arr.forEach(([k,l,t])=>{const lb=document.createElement('label');lb.textContent=l;const el=document.createElement('input');el.id='c_'+k;el.type=t==='c'?'checkbox':'number';if(t==='n')el.step='any';el.onchange=()=>post('cfg',{[k]:t==='c'?el.checked:el.value});$(elId).append(lb,el)});
+addFields(SET,'cfg');
+const SIGS=[['wick','Wick Reversal'],['instant','Instant 3rd'],['breakout','Wick Breakout'],['trend','Trend Capture'],['reversal','Reversal Capt.']];
+SIGS.forEach(([k,l])=>{const lb=document.createElement('label');lb.textContent=l;const el=document.createElement('input');el.type='checkbox';el.id='si_'+k;el.onchange=()=>post('sig',{[k]:el.checked});$('indCfg').append(lb,el)});
+addFields(IND_SET,'indCfg');
+SIGS.forEach(([k,l])=>{const lb=document.createElement('label');lb.style.cssText='display:inline-flex;align-items:center;gap:4px;cursor:pointer';const el=document.createElement('input');el.type='checkbox';el.id='s_'+k;el.onchange=()=>post('sig',{[k]:el.checked});lb.append(el,document.createTextNode(l));$('sigs').append(lb)});
+
+$('bStart').onclick=()=>post('start');$('bPause').onclick=()=>post('pause');$('bReset').onclick=()=>post('reset');
+$('spd').onchange=e=>post('speed',e.target.value);$('bClose').onclick=()=>post('close_now');
+document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>{lastDir=b.dataset.dir;document.querySelectorAll('[data-dir]').forEach(x=>x.classList.toggle('on',x===b));post('direction',lastDir)});
+document.querySelectorAll('[data-jmp]').forEach(b=>b.onclick=()=>post('jump',b.dataset.jmp));
+document.querySelectorAll('[data-frc]').forEach(b=>b.onclick=()=>{lastFrc=b.dataset.frc;document.querySelectorAll('[data-frc]').forEach(x=>x.classList.toggle('on',x===b));post('force',lastFrc)});
+
+let LOGS=[];
+function detail(e){
+  switch(e.ev){
+    case 'ORDER_PLACED':return `#${e.id} ${e.side} ${e.kind} @ ${f(e.price)} qty ${e.qty} (p=${e.prob})`;
+    case 'ORDER_FILLED':return `#${e.id} ${e.side} ${e.kind} EXECUTED @ ${f(e.price)} qty ${e.qty}`;
+    case 'ORDER_CANCELED':return `#${e.id} ${e.side} @ ${f(e.price)} canceled: ${e.reason}`;
+    case 'SIGNAL_ENTRY':return `${e.side} qty ${e.qty} | signal px ${f(e.signal_px)} | SL ${f(e.sl)}`;
+    case 'LADDER_PLAN':return `${e.levels} lvl(s), rem ${e.rem}, passive_p ${e.passive_p}, cross ${e.cross} (${f(e.bid)} / ${f(e.ask)})`;
+    case 'CANDLE_CLOSE':return `HA ${e.ha} | C ${f(e.c)} | sig ${e.signal} (${e.source})`;
+    case 'TRADE_CLOSED':return `${e.side} entry ${f(e.entry)} -> exit ${f(e.exit)}: ${sg(e.pnl_usdt)} USDT (${e.candles_held} candles, ${e.exit_reason})`;
+    default:return e.msg||e.reason||'';
+  }
+}
+function renderLogs(){
+  $('logTbl').innerHTML='<tr><th>Wall</th><th>#</th><th>Event</th><th>Detail</th></tr>'+LOGS.slice(-180).reverse().map(e=>`<tr><td class="dim">${e.wall}</td><td class="dim">${e.candle}</td><td><span class="tag t-${e.ev}">${e.ev}</span></td><td>${detail(e)}</td></tr>`).join('');
+}
+function draw(d){
+  const e=d.eng,ex=d.ex,p=e.pos;
+  $('stat').innerHTML=[['Price',f(d.price)],['Closes in',d.to_close==null?'-':d.to_close+'s'],['State',d.running?'<span class="B">RUNNING</span>':'<span class="A">PAUSED</span>'],['Open Orders',e.orders.length],['Realized',`<span class="${cl(ex.realized)}">${sg(ex.realized)}</span>`],['uPnL',`<span class="${cl(ex.upnl)}">${sg(ex.upnl)}</span>`]].map(([k,v])=>`<div><i>${k}</i><b>${v}</b></div>`).join('');
+  if(e.ha&&e.ha.length){
+    const bars=e.ha.map(k=>({time:Math.floor(k.t),open:k.o,high:k.h,low:k.l,close:k.c}));
+    series.setData(bars);
+    const markers=[];
+    (e.trades||[]).forEach(t=>{
+      if(t.entry_candle_t)markers.push({time:Math.floor(t.entry_candle_t),position:t.side==='BUY'?'belowBar':'aboveBar',shape:t.side==='BUY'?'arrowUp':'arrowDown',color:t.side==='BUY'?'#16c784':'#ea3943',text:`ENTER ${t.side} @ ${f(t.entry)}`});
+      if(t.exit_candle_t)markers.push({time:Math.floor(t.exit_candle_t),position:t.side==='BUY'?'aboveBar':'belowBar',shape:'circle',color:'#f7931a',text:`EXIT @ ${f(t.exit)}`});
+    });
+    if(p&&p.entry_candle_t)markers.push({time:Math.floor(p.entry_candle_t),position:p.side==='BUY'?'belowBar':'aboveBar',shape:p.side==='BUY'?'arrowUp':'arrowDown',color:p.side==='BUY'?'#16c784':'#ea3943',text:`ENTER ${p.side} @ ${f(p.avg)}`});
+    markers.sort((a,b)=>a.time-b.time);
+    series.setMarkers(markers);
+  }
+  SIGS.forEach(([k])=>{const on=!!(e.cfg.sig&&e.cfg.sig[k]);const el=$('s_'+k),el2=$('si_'+k);if(el)el.checked=on;if(el2)el2.checked=on});
+  lines.forEach(l=>series.removePriceLine(l));lines=[];
+  if(p)lines.push(series.createPriceLine({price:p.sl,color:'#ea3943',lineWidth:2,lineStyle:2,title:'SL '+f(p.sl)}));
+  e.orders.forEach(o=>lines.push(series.createPriceLine({price:o.price,color:'#58a6ff',lineWidth:1,lineStyle:1,title:`#${o.id} ${o.side}`})));
+
+  const bk=ex.book||{bids:[],asks:[]};
+  $('book').innerHTML='<div><div class="B" style="margin-bottom:4px">BIDS</div>'+bk.bids.slice(0,6).map(([pr,q])=>`<div style="display:flex;justify-content:space-between"><span class="B">${f(pr)}</span><span>${q}</span></div>`).join('')+'</div>'+
+    '<div><div class="S" style="margin-bottom:4px">ASKS</div>'+bk.asks.slice(0,6).map(([pr,q])=>`<div style="display:flex;justify-content:space-between"><span class="S">${f(pr)}</span><span>${q}</span></div>`).join('')+'</div>';
+
+  $('ords').innerHTML=e.orders.length?'<table><tr><th>#</th><th>Side</th><th>Price</th><th>Qty</th><th>Est P</th></tr>'+e.orders.map(o=>`<tr><td>${o.id}</td><td class="${o.side==='BUY'?'B':'S'}">${o.side}</td><td>${f(o.price)}</td><td>${o.qty}</td><td>${o.p}</td></tr>`).join('')+'</table>':'<div class="bd dim">No open ladder orders</div>';
+  $('pos').innerHTML=p?`<div style="display:flex;gap:14px;flex-wrap:wrap"><b class="${p.side==='BUY'?'B':'S'}">${p.side}</b><span>Qty: <b>${p.qty}</b></span><span>Avg: <b>${f(p.avg)}</b></span><span>SL: <b class="S">${f(p.sl)}</b></span><span>uPnL: <b class="${cl(ex.upnl)}">${sg(ex.upnl)}</b></span></div>`:'<div class="dim">Flat</div>';
+  $('trades').innerHTML=e.trades.length?'<table><tr><th>Side</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Held</th><th>Reason</th></tr>'+e.trades.slice().reverse().map(t=>`<tr><td class="${t.side==='BUY'?'B':'S'}">${t.side}</td><td>${f(t.entry)}</td><td>${f(t.exit)}</td><td class="${cl(t.pnl_usdt)}">${sg(t.pnl_usdt)}</td><td>${t.candles_held}</td><td>${t.exit_reason}</td></tr>`).join('')+'</table>':'<div class="bd dim">No closed trades yet</div>';
+  [...SET,...IND_SET].forEach(([k,,t])=>{const el=$('c_'+k);if(el&&document.activeElement!==el){if(t==='c')el.checked=!!e.cfg[k];else el.value=e.cfg[k]}});
+}
+const es=new EventSource('/events');
+es.addEventListener('logs',ev=>{LOGS=JSON.parse(ev.data);renderLogs()});
+es.addEventListener('log',ev=>{LOGS.push(JSON.parse(ev.data));if(LOGS.length>500)LOGS.shift();renderLogs()});
+es.addEventListener('tick',ev=>draw(JSON.parse(ev.data)));
+</script></body></html>
