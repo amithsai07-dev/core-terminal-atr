@@ -10,6 +10,7 @@ from indicators import to_ha, run_breakout, run_instant, run_trend, run_reversal
 from exits import Exits
 from book import Recorder
 from bracket.live import Bracket           # ATR bracket engine (the new execution engine); the signal engine below is the previous one
+from book_engine.live import BookLive    # Order-book multi-level ladder engine
 
 ROOT = Path(__file__).parent
 f = next((p for p in (ROOT / '.env', ROOT / 'env.txt') if p.exists()), ROOT / '.env')
@@ -37,7 +38,7 @@ try:
     for k in ('sig', 'trendCfg', 'revCfg', 'wickCfg', 'exec', 'exitCfg'): S[k].update({a: v for a, v in o.get(k, {}).items() if a in S[k]})
     if isinstance(o.get('pinnedWatch'), list): S['pinnedWatch'] = [w for w in o['pinnedWatch'] if isinstance(w, dict) and 'symbol' in w and 'interval' in w]
 except Exception: pass
-def save(): SF.write_text(json.dumps({**S, 'armed': False, 'engine': 'signal', 'bracket': BR.saved()}, indent=1))   # auto-trading and the bracket engine always start OFF
+def save(): SF.write_text(json.dumps({**S, 'armed': False, 'engine': 'signal', 'bracket': BR.saved(), 'book': BK.saved()}, indent=1))   # auto-trading and engines always start OFF
 
 LOG, CLIENTS = [], set()
 def ev(kind, msg, **x):
@@ -226,12 +227,13 @@ URLS = {'futures': ('https://fapi.binance.com/fapi/v1', ['wss://fstream.binance.
 W = {}
 def _on_kline_bar(e, k):
     e['px'] = float(k['c'])
-    if not k['x']: BR.kline(e, k, None); return          # the bracket engine also reads the forming candle; the signal engine acts on candle CLOSE only
+    if not k['x']: BR.kline(e, k, None); BK.kline(e, k, None); return   # engines also read the forming candle; the signal engine acts on candle CLOSE only
     c = {'t': k['t'], 'o': float(k['o']), 'h': float(k['h']), 'l': float(k['l']), 'c': float(k['c'])}
     if e['raw'] and e['raw'][-1]['t'] == c['t']: e['raw'][-1] = c
     else: e['raw'].append(c)
     del e['raw'][:-1500]
     BR.kline(e, k, e['raw'])
+    BK.kline(e, k, e['raw'])
     evaluate(e)
 
 async def _sync_rest(rest, sym, iv, e):
@@ -291,7 +293,7 @@ def reconcile(items):
     """Make the live feeds match the terminal's windows + pinned background feeds: start new feeds, stop removed ones."""
     global LASTW; LASTW = items
     want = {t for w in (list(items) + list(S['pinnedWatch'])) if (t := _watch_tuple(w))}
-    want |= BR.feeds() | EX.feeds()                                        # candle feeds of armed positions stay alive even if their window is closed
+    want |= BR.feeds() | BK.feeds() | EX.feeds()                           # candle feeds of armed positions stay alive even if their window is closed
     for k in list(W):
         if k not in want: W.pop(k).cancel(); E.pop(k, None); ev('feed', f'stopped watching {k[0]} {k[1]} {k[2]}')
     for k in want:
@@ -308,6 +310,9 @@ async def net_position(sym):
 
 BR = Bracket(dict(root=ROOT, ev=lambda *a, **k: ev(*a, **k), signed=lambda *a, **k: signed(*a, **k), info=lambda s: info(s), qty_for=lambda *a: qty_for(*a), now=lambda: time.time() + OFF / 1000))
 try: BR.load(json.loads(SF.read_text()).get('bracket'))
+except Exception: pass
+BK = BookLive(dict(root=ROOT, ev=lambda *a, **k: ev(*a, **k), signed=lambda *a, **k: signed(*a, **k), pub=pub, flow_mu=flow_mu, info=lambda s: info(s), now=lambda: time.time() + OFF / 1000))
+try: BK.load(json.loads(SF.read_text()).get('book'))
 except Exception: pass
 EX = Exits(dict(root=ROOT, ev=ev, net_position=net_position, testnet=C['testnet'], cfg=lambda: S['exitCfg'], recheck=recheck, engine=C.get('exitEngine', 'engine/exit_engine')))
 
@@ -356,6 +361,8 @@ async def settings(req):
             if a in S['exec']: S['exec'][a] = ('limit' if v == 'limit' else 'market') if a == 'mode' else bool(v) if a == 'sweep' else int(v) if a == 'levels' else float(v)
         X = S['exec']; X['target'] = min(.99, max(.5, X['target'])); X['horizon'] = min(60, max(1, X['horizon']))
         X['deadline'] = min(300, max(X['horizon'], X['deadline'])); X['levels'] = min(8, max(1, X['levels']))
+        BR.sync_from_terminal(S, LASTW)
+        BK.sync_from_terminal(S, LASTW)
         save()
         if was != S['armed']: ev('config', 'AUTO-TRADING ARMED: new signals place testnet orders' if S['armed'] else 'auto-trading OFF')
         return web.json_response({'ok': True})
@@ -366,15 +373,20 @@ async def engine_post(req):
     if not same_origin(req): return web.json_response({'error': 'cross-origin request refused'}, status=403)
     try:
         name = (await req.json()).get('engine')
-        if name not in ('signal', 'bracket'): return web.json_response({'error': 'engine must be signal or bracket'}, status=400)
+        if name not in ('signal', 'bracket', 'book'): return web.json_response({'error': 'engine must be signal, bracket or book'}, status=400)
         if name != S['engine']:
+            if S['armed'] and name != 'signal': S['armed'] = False; ev('config', f'auto-trading disarmed: switching to {name}')
+            if S['engine'] == 'bracket': await BR.disable_all()
+            elif S['engine'] == 'book': await BK.disable_all()
+            S['engine'] = name
             if name == 'bracket':
-                if S['armed']: S['armed'] = False; ev('config', 'auto-trading disarmed: switching to the ATR bracket engine')
-                S['engine'] = 'bracket'
-                ev('engine', 'EXECUTION ENGINE: ATR bracket (new). Open the Bracket page and press Start. The signal engine sends no orders.')
+                BR.sync_from_terminal(S, LASTW)
+                ev('engine', 'EXECUTION ENGINE: ATR bracket. Open the Bracket page and press Start. The signal engine sends no orders.')
+            elif name == 'book':
+                BK.sync_from_terminal(S, LASTW)
+                ev('engine', 'EXECUTION ENGINE: Book ladder. Open the Book page and press Start. The signal engine sends no orders.')
             else:
-                await BR.disable_all(); S['engine'] = 'signal'
-                ev('engine', 'EXECUTION ENGINE: signal engine (previous). Bracket engine stopped, pending bracket orders cancelled. Auto-trading is OFF until you ARM it.')
+                ev('engine', 'EXECUTION ENGINE: signal engine. Other engines stopped, pending orders cancelled. Auto-trading is OFF until you ARM it.')
             save()
         return web.json_response({'ok': True, 'engine': S['engine']})
     except Exception as x: return web.json_response({'error': str(x)}, status=400)
@@ -384,22 +396,54 @@ def bracket_px(sym, iv):
     return e['px'] if e and e['px'] else None
 async def bracket_get(req): return web.json_response({**BR.view(bracket_px), 'engine': S['engine']})
 
-async def bracket_start(key):
-    """Make sure the instrument's candle feed exists, then start its engine."""
-    i = BR.insts[key]; fk = (i.sym, i.iv, 'futures', 'real')
+async def _mgr_start(mgr, key):
+    i = mgr.insts[key]; fk = (i.sym, i.iv, 'futures', 'real')
     i.wanted = True; reconcile(LASTW)
     for _ in range(60):
         if E.get(fk, {}).get('raw'): break
         await asyncio.sleep(0.25)
     else:
         i.wanted = False; reconcile(LASTW); raise RuntimeError(f'No candle feed for {i.sym} {i.iv}. Check the symbol / interval.')
-    await BR.enable(key, E[fk]['raw'])
+    await mgr.enable(key, E[fk]['raw'])
+
+async def bracket_start(key): await _mgr_start(BR, key)
+async def book_get_engine(req): return web.json_response({**BK.view(bracket_px), 'engine': S['engine']})
+
+async def book_post(req):
+    if not same_origin(req): return web.json_response({'error': 'cross-origin request refused'}, status=403)
+    try:
+        b = await req.json(); a = b.get('action'); key = b.get('key')
+        if a == 'config':
+            BK.update(b.get('cfg') or {})
+            if (b.get('cfg') or {}).get('syncTerminal'): BK.sync_from_terminal(S, LASTW, force=True)
+        elif a == 'sync_terminal': BK.sync_from_terminal(S, LASTW, force=True)
+        elif a == 'add': BK.add_inst(b.get('symbol'), b.get('interval') or '5m', b.get('sizeUsdt') or 200)
+        elif a == 'remove': BK.remove_inst(key)
+        elif a == 'size': BK.set_size(key, b.get('sizeUsdt'))
+        elif a == 'start':
+            if S['engine'] != 'book': return web.json_response({'error': 'Switch the execution engine to Book ladder first.'}, status=400)
+            if not os.getenv('BINANCE_TESTNET_API_KEY'): return web.json_response({'error': 'No testnet API key in env.txt.'}, status=400)
+            keys = [k for k, i in BK.insts.items() if not i.accepting] if b.get('all') else [key]
+            if not keys or any(k not in BK.insts for k in keys): return web.json_response({'error': 'unknown instrument'}, status=400)
+            res = await asyncio.gather(*[_mgr_start(BK, k) for k in keys], return_exceptions=True)
+            bad = [f'{k.split("|")[0]}: {r}' for k, r in zip(keys, res) if isinstance(r, Exception)]
+            if bad: ev('error', 'BOOK start failed: ' + '; '.join(bad)); save(); return web.json_response({'error': '; '.join(bad)}, status=400)
+        elif a == 'stop':
+            if b.get('all'): await BK.disable_all()
+            else: await BK.disable(key)
+        else: return web.json_response({'error': 'bad action'}, status=400)
+        save(); return web.json_response({'ok': True})
+    except Exception as x:
+        ev('error', f'BOOK: {x}'); return web.json_response({'error': str(x)}, status=400)
 
 async def bracket_post(req):
     if not same_origin(req): return web.json_response({'error': 'cross-origin request refused'}, status=403)
     try:
         b = await req.json(); a = b.get('action'); key = b.get('key')
-        if a == 'config': BR.update(b.get('cfg') or {})
+        if a == 'config':
+            BR.update(b.get('cfg') or {})
+            if (b.get('cfg') or {}).get('syncTerminal'): BR.sync_from_terminal(S, LASTW, force=True)
+        elif a == 'sync_terminal': BR.sync_from_terminal(S, LASTW, force=True)
         elif a == 'add': BR.add_inst(b.get('symbol'), b.get('interval') or '5m', b.get('sizeUsdt') or 200)
         elif a == 'remove': BR.remove_inst(key)
         elif a == 'size': BR.set_size(key, b.get('sizeUsdt'))
@@ -433,7 +477,7 @@ async def watchset(req):
             t = _watch_tuple(b['unpin'])
             S['pinnedWatch'] = [x for x in S['pinnedWatch'] if _watch_tuple(x) != t]; save()
             reconcile(LASTW); return web.json_response({'ok': True, 'pinnedWatch': S['pinnedWatch']})
-        reconcile(b['list']); return web.json_response({'ok': True})
+        reconcile(b['list']); BR.sync_from_terminal(S, LASTW); BK.sync_from_terminal(S, LASTW); save(); return web.json_response({'ok': True})
     except Exception as x: return web.Response(status=400, text=str(x))
 
 async def exitset(req):
@@ -709,6 +753,7 @@ async def start(app):
     ev('start', f"orders go to {C['testnet']}; auto-trading OFF; feeds follow the terminal's windows once the page is open")
 async def stop(app):
     await BR.stop()
+    await BK.stop()
     for t in W.values(): t.cancel()
     BOOKS.follow(SESSION, set())
     await EX.stop()
@@ -722,7 +767,7 @@ async def nocache(req, handler):
 
 app = web.Application(middlewares=[nocache])
 app.on_startup.append(start); app.on_cleanup.append(stop)
-app.add_routes([web.get('/events', events), web.get('/api/state', state), web.get('/api/book', book_get), web.post('/api/settings', settings), web.post('/api/watch', watchset), web.post('/api/exits', exitset), web.post('/api/engine', engine_post), web.get('/api/bracket', bracket_get), web.post('/api/bracket', bracket_post), web.post('/api/keys', keys), web.get('/api/manual', manual_get), web.post('/api/manual', manual_post), web.post('/api/manual/cancel', manual_cancel), web.post('/api/manual/exit', manual_exit_post), web.get('/api/account', account), web.get('/api/history', history),
+app.add_routes([web.get('/events', events), web.get('/api/state', state), web.get('/api/book', book_get), web.post('/api/settings', settings), web.post('/api/watch', watchset), web.post('/api/exits', exitset), web.post('/api/engine', engine_post), web.get('/api/bracket', bracket_get), web.post('/api/bracket', bracket_post), web.get('/api/book_engine', book_get_engine), web.post('/api/book_engine', book_post), web.post('/api/keys', keys), web.get('/api/manual', manual_get), web.post('/api/manual', manual_post), web.post('/api/manual/cancel', manual_cancel), web.post('/api/manual/exit', manual_exit_post), web.get('/api/account', account), web.get('/api/history', history),
                 web.get('/', lambda r: web.FileResponse(ROOT / 'web' / 'index.html')), web.static('/', ROOT / 'web')])
 if __name__ == '__main__':
     print(f"Order terminal: http://localhost:{C['port']}"); web.run_app(app, host='127.0.0.1', port=C['port'], print=None)

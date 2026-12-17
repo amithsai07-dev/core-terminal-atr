@@ -7,21 +7,33 @@ DEFAULTS = {
     'reversal': {'big': 5, 'run': 2, 'pull': 2, 'resume': 2},
     'wick':     {'ratio': 0.5, 'trend': 1, 'confirm': 1},
 }
-INDICATORS = ['wick', 'instant', 'breakout', 'trend', 'reversal']   # wick = Wick Reversal (change of direction)
+INDICATORS = ['terminal', 'wick', 'instant', 'breakout', 'trend', 'reversal']   # terminal = copy all enabled terminal indicators
 
 
 def signal_on_last(candles, indicator='wick', candle_type='ha', cfg=None):
     """Return 'BUY', 'SELL' or None for the LAST candle in `candles` (closed candles only)."""
     if len(candles) < 3: return None
     c = to_ha(candles) if candle_type == 'ha' else candles
-    cfg = {**DEFAULTS.get(indicator, {}), **(cfg or {})}
+    cfg = cfg or {}
+    last = len(c) - 1
+    if indicator == 'terminal':
+        sg = cfg.get('sig') or {}
+        out = []
+        if sg.get('breakout'): out += run_breakout(c)
+        if sg.get('instant'):  out += run_instant(c)
+        if sg.get('trend'):    out += run_trend(c, {**DEFAULTS['trend'], **(cfg.get('trendCfg') or {})})
+        if sg.get('reversal'): out += run_reversal(c, {**DEFAULTS['reversal'], **(cfg.get('revCfg') or {})})
+        if sg.get('wick'):     out += run_wick(c, {**DEFAULTS['wick'], **(cfg.get('wickCfg') or {})})
+        for i, side in out:
+            if i == last: return side
+        return None
+    mc = {**DEFAULTS.get(indicator, {}), **cfg}
     if indicator == 'instant':    out = run_instant(c)
     elif indicator == 'breakout': out = run_breakout(c)
-    elif indicator == 'trend':    out = run_trend(c, cfg)
-    elif indicator == 'reversal': out = run_reversal(c, cfg)
-    elif indicator == 'wick':     out = run_wick(c, cfg)
+    elif indicator == 'trend':    out = run_trend(c, mc)
+    elif indicator == 'reversal': out = run_reversal(c, mc)
+    elif indicator == 'wick':     out = run_wick(c, mc)
     else: raise ValueError('unknown indicator ' + indicator)
-    last = len(c) - 1
     for i, side in out:
         if i == last: return side
     return None

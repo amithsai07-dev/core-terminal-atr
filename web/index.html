@@ -20,8 +20,9 @@
     <button id="hootToggle" class="hoot" aria-pressed="false"><i></i><span>HOOTER OFF</span></button>
     <button id="hootStop" class="hoot stop" disabled title="Silence the alarm that is sounding now. The hooter stays on for the next signal."><span>SILENCE</span></button>
     <a class="lnk" href="/manual.html" target="_blank" rel="noopener" title="Open manual trading in a new page">Manual</a>
-    <div id="engSw" class="seg" role="group" aria-label="Execution engine" title="Execution engine: the previous signal engine (indicator signal to market / smart-limit order) or the new ATR bracket engine (orders on both sides before the candle closes)"><button data-e="signal">Signal engine</button><button data-e="bracket">ATR bracket</button></div>
+    <div id="engSw" class="seg" role="group" aria-label="Execution engine" title="Execution engine: Signal engine, ATR bracket, or Book ladder"><button data-e="signal">Signal engine</button><button data-e="bracket">ATR bracket</button><button data-e="book">Book ladder</button></div>
     <a class="lnk" href="/bracket.html" target="_blank" rel="noopener" title="Open the ATR bracket engine page in a new tab">Bracket</a>
+    <a class="lnk" href="/book.html" target="_blank" rel="noopener" title="Open the Book ladder engine page in a new tab">Book</a>
     <button id="tArm" class="arm" title="Arm / disarm auto-trading" aria-pressed="false"><i></i><span>DISARMED</span></button>
     <div class="status"><span id="dot" class="dot"></span><span id="statusText">connecting</span></div>
     <label class="tsw" title="Dark / light mode"><input type="checkbox" id="themeToggle" role="switch" aria-label="Light mode"><span class="track"><i aria-hidden="true">&#9790;</i><i aria-hidden="true">&#9728;</i><span class="knob"></span></span></label>
